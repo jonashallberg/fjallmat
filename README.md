@@ -32,9 +32,10 @@ Det behövs två gratistjänster: **GitHub Pages** visar sidan och **Firebase Re
 ## Så fungerar det
 
 - **Rösta.** Var och en kan rösta på så många rätter de vill. Föreslår du en rätt får den din röst.
-- **Menyn.** Anger ni 6 middagar är de 6 rätterna med flest röster på menyn. Vid lika går den som föreslogs först före.
+- **Menyn.** Anger ni 6 middagar är det 6 rätter på menyn: först de som har en bestämd dag, sedan de med flest röster. Vid lika går den som föreslogs först före.
 - **Beskrivning.** Tryck **Ändra** på en maträtt för att skriva eller ändra den korta beskrivningen. Den går också att fylla i när du skriver en egen rätt.
-- **Lagas av.** Tryck på **Ingen kock än** på en maträtt och välj en eller flera personer. Alla kan ändra. Den som inte har öppnat sidan än går att skriva in med namn.
+- **Dag och kock.** Tryck på **Ingen dag eller kock än** på en maträtt och välj datum, en eller flera kockar, eller båda. Alla kan ändra. Den som inte har öppnat sidan än går att skriva in med namn. Rätter med bestämd dag ligger först i datumordning och är alltid med på menyn, oavsett röster.
+- **Efterrätt.** Tryck **Lägg till efterrätt** på en maträtt. Efterrätten hör ihop med rätten: när rätten är på menyn hamnar även efterrättens ingredienser på inköpslistan. Utan val blir det ingen efterrätt.
 - **Inköpslistan.** Räknar med rätterna på menyn. Välj **Alla förslag** för att räkna med allt som är upplagt.
 - **Antal personer.** Ändras antalet räknas alla mängder om direkt, för alla.
 - **Samma vara slås ihop.** "2 gula lökar" i en rätt och "240 g gul lök" i en annan blir en rad.

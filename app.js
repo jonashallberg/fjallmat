@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const { CATS, canon, parseLine, parseList, amount, hint, rank, shopping, progress, parseQty, adjustTo, textOf, keyOf, addUp, mergeItems } = Logic;
+  const { CATS, canon, parseLine, parseList, amount, hint, rank, shopping, progress, parseQty, adjustTo, textOf, keyOf, addUp, mergeItems, partsOf, eachPart, dayOf } = Logic;
   const { COLS, ls, newId, room, openStore, shared } = Store;
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -13,7 +13,7 @@
   const loaded = new Set(), open = new Set(), pending = {}, timers = {};
   const LIMITS = { persons: [1, 40, 8], dinners: [1, 21, 6] };
   let store = null, me = ls.get('fjallmat:jag'), view = ['lista', 'med'].includes(ls.get('fjallmat:vy')) ? ls.get('fjallmat:vy') : 'ratter';
-  let undo = null, afterWho = null, editing = null, mode = 'lib', askYes = null, toastTimer = 0, queued = false;
+  let undo = null, afterWho = null, editing = null, dessertOf = null, formFor = '', mode = 'lib', askYes = null, toastTimer = 0, queued = false;
 
   const setting = k => {
     const [lo, hi, def] = LIMITS[k], v = Math.round(pending[k] ?? S.settings[k]?.v);
@@ -54,8 +54,10 @@
     if (f) el.querySelector('[data-f="' + CSS.escape(f) + '"]')?.focus({ preventScroll: true });
   }
 
+  // Har en rätt fått en dag är den bestämd och alltid med. Rösterna fyller resten av menyn.
+  const menuSize = all => Math.max(setting('dinners'), all.filter(dayOf).length);
   function current() {
-    const all = rank(S.dishes, S.votes), n = setting('dinners');
+    const all = rank(S.dishes, S.votes), n = menuSize(all);
     const menu = source() === 'alla' ? all : all.slice(0, n);
     return { all, n, menu };
   }
@@ -72,6 +74,7 @@
     for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-pressed', b.dataset.v === view);
     for (const b of document.querySelectorAll('.shop .seg button')) b.setAttribute('aria-pressed', (b.dataset.v === 'med') === (view === 'med'));
     $('nR').textContent = all.length || '';
+    if ($('dlgDish').open && dessertOf && !S.dishes[dessertOf]) $('dlgDish').close();
     if ($('dlgDish').open && mode === 'lib') drawLib();
     if ($('dlgWho').open) drawPeople();
     if ($('dlgCook').open) drawCooks();
@@ -89,30 +92,38 @@
   const HAT = '<svg class="hat" viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 16.5h9M5.5 13.5v-3.2a3.4 3.4 0 1 1 .9-6.6 4 4 0 0 1 7.2 0 3.4 3.4 0 1 1 .9 6.6v3.2z"/></svg>';
   const cookIds = d => Object.values(d.cooks || {});
   const namesOf = ids => ids.filter(v => S.people[v]).map(v => S.people[v].name).sort((a, b) => a.localeCompare(b, 'sv'));
-  // Rätter på menyn säger till när kock saknas. De andra får en lugnare knapp.
-  function cookRow(d, out) {
-    const names = namesOf(cookIds(d)), id = esc(d.id);
-    const text = names.length ? `Lagas av <b>${esc(andList(names))}</b>` : out ? '<u>Välj kock</u>' : '<b>Ingen kock än</b> <u>Välj</u>';
-    return `<button class="cook${names.length || out ? '' : ' nocook'}" data-act="cook" data-id="${id}" data-f="c${id}" aria-label="${names.length ? `Lagas av ${esc(andList(names))}. Ändra vem som lagar ${esc(d.name)}` : `${out ? '' : 'Ingen kock än. '}Välj vem som lagar ${esc(d.name)}`}">${HAT}<span>${text}</span></button>`;
+  const CAL = '<svg class="hat" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14v11.5H3zM3 9h14M7 3v4M13 3v4"/></svg>';
+  const BOWL = '<svg class="hat" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14a7 7 0 0 1-5 6.2v.8H8v-.8A7 7 0 0 1 3 10zM5.5 10a4.5 4.5 0 0 1 9 0M10 5.5V3.5"/></svg>';
+  const dayText = v => { const [y, m, d] = v.split('-'); return new Date(y, m - 1, d).toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long' }); };
+  // Rätter på menyn säger till när dag eller kock saknas. De andra får en lugnare knapp.
+  function planRow(d, out) {
+    const names = namesOf(cookIds(d)), day = dayOf(d), id = esc(d.id), missing = day ? 'Ingen kock än' : 'Ingen dag eller kock än';
+    const text = names.length ? `Lagas av <b>${esc(andList(names))}</b>${day || out ? '' : ', ingen dag än'}` : out ? '<u>Välj dag och kock</u>' : `<b>${missing}</b> <u>Välj</u>`;
+    return `<button class="cook${names.length || out ? '' : ' nocook'}" data-act="cook" data-id="${id}" data-f="c${id}" aria-label="${names.length ? `Lagas av ${esc(andList(names))}. Ändra dag och kock för ${esc(d.name)}` : `${out ? '' : missing + '. '}Välj dag och kock för ${esc(d.name)}`}">${names.length || day ? HAT : CAL}<span>${text}</span></button>`;
   }
+  const dayRow = d => dayOf(d) ? `<button class="day" data-act="cook" data-id="${esc(d.id)}" data-f="y${esc(d.id)}" aria-label="${esc(d.name)} lagas ${dayText(dayOf(d))}. Ändra dag och kock">${CAL}<b>${big(dayText(dayOf(d)))}</b></button>` : '';
 
   function dishRow(d, out, persons, g, needed) {
     const state = !g?.total ? '' : g.have === g.total ? ' ready' : g.have ? ' some' : ' none';
     const has = new Set(needed.filter(r => r.covered.has(d.id)).map(r => r.name));
     const line = (name, qty, ok) => `<li${ok ? ' class="got"' : ''}><span>${ok ? CHECK : ''}${esc(big(name))}${ok ? '<span class="vh">, finns</span>' : ''}</span><span>${esc(qty)}</span></li>`;
-    const mine = me && d.voters.includes(me), f = persons / (d.servings || 4), isOpen = open.has(d.id);
+    const mine = me && d.voters.includes(me), isOpen = open.has(d.id);
     const names = d.voters.filter(v => S.people[v]).map(v => [v, S.people[v].name]).sort((a, b) => a[1].localeCompare(b[1], 'sv'));
     const meta = [d.tag, d.time ? 'cirka ' + d.time + ' min' : '', S.people[d.by] ? 'förslag av ' + S.people[d.by].name : ''].filter(Boolean).join(', ');
-    const link = /^https?:\/\//i.test(d.link || '') ? d.link : '';
+    const recipe = p => {
+      const f = persons / (p.servings || 4), link = /^https?:\/\//i.test(p.link || '') ? p.link : '';
+      return `<ul>${(p.ingredients || []).map(i => line(i.n, amount(i.u, i.a && i.a * f, false), has.has(canon(i.n)))).join('')}</ul>${p.how ? `<p>${esc(p.how)}</p>` : ''}${link ? `<p><a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Öppna originalreceptet</a></p>` : ''}`;
+    };
     return `<li class="dish${out ? ' out' : ''}${state}" data-id="${esc(d.id)}">
       <button class="vote" data-act="vote" data-id="${esc(d.id)}" data-f="v${esc(d.id)}" aria-pressed="${!!mine}" aria-label="Rösta på ${esc(d.name)}, ${plural(d.voters.length, 'röst', 'röster')} nu"><b>${d.voters.length}</b>${mine ? 'din röst' : d.voters.length === 1 ? 'röst' : 'röster'}</button>
-      <div><h3>${esc(d.name)}</h3>${meta ? `<p class="meta">${esc(big(meta))}</p>` : ''}
+      <div>${dayRow(d)}<h3>${esc(d.name)}</h3>${meta ? `<p class="meta">${esc(big(meta))}</p>` : ''}
       ${d.about ? `<p class="about">${esc(d.about)}</p>` : ''}
-      ${cookRow(d, out)}
+      ${planRow(d, out)}
+      ${d.dessert ? `<button class="cook" data-act="dessert" data-id="${esc(d.id)}" data-f="s${esc(d.id)}" aria-label="Efterrätt: ${esc(d.dessert.name)}. Ändra">${BOWL}<span>Efterrätt: <b>${esc(d.dessert.name)}</b></span></button>` : ''}
       ${names.length ? `<ul class="chips" aria-label="Har röstat">${names.map(([v, nm]) => `<li${v === me ? ' class="me"' : ''}>${esc(nm)}</li>`).join('')}</ul>` : ''}
       ${progressRow(g)}
-      <p class="more"><button class="link" data-act="open" data-id="${esc(d.id)}" data-f="o${esc(d.id)}" aria-expanded="${isOpen}">${isOpen ? 'Dölj receptet' : 'Visa receptet'}</button><button class="link" data-act="edit" data-id="${esc(d.id)}" data-f="e${esc(d.id)}">Ändra</button><button class="link" data-act="remove" data-id="${esc(d.id)}" data-f="r${esc(d.id)}">Ta bort</button></p>
-      ${isOpen ? `<div class="info"><p class="meta">Mängder för ${plural(persons, 'person', 'personer')}</p><ul>${(d.ingredients || []).map(i => line(i.n, amount(i.u, i.a && i.a * f, false), has.has(canon(i.n)))).join('')}</ul>${d.how ? `<p>${esc(d.how)}</p>` : ''}${link ? `<p><a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Öppna originalreceptet</a></p>` : ''}</div>` : ''}
+      <p class="more"><button class="link" data-act="open" data-id="${esc(d.id)}" data-f="o${esc(d.id)}" aria-expanded="${isOpen}">${isOpen ? 'Dölj' : 'Visa'} ${d.dessert ? 'recepten' : 'receptet'}</button><button class="link" data-act="edit" data-id="${esc(d.id)}" data-f="e${esc(d.id)}">Ändra</button><button class="link" data-act="remove" data-id="${esc(d.id)}" data-f="r${esc(d.id)}">Ta bort</button>${d.dessert ? '' : `<button class="link" data-act="dessert" data-id="${esc(d.id)}" data-f="s${esc(d.id)}">Lägg till efterrätt</button>`}</p>
+      ${isOpen ? `<div class="info"><p class="meta">Mängder för ${plural(persons, 'person', 'personer')}</p>${recipe(d)}${d.dessert ? `<h4>${esc(d.dessert.name)}</h4>${recipe(d.dessert)}` : ''}</div>` : ''}
       </div></li>`;
   }
 
@@ -125,8 +136,8 @@
     const rows = all.map((d, i) => dishRow(d, i >= n, persons, prog[d.id], needed));
     const only = source() === 'meny';
     if (all.length > n) {
-      const a = all[n - 1], b = all[n], tie = a.voters.length === b.voters.length;
-      rows.splice(n, 0, `<li class="limit"><i></i><p>Här går gränsen för ${plural(n, 'middag', 'middagar')}<small>${only ? 'Rätterna ovanför är på menyn och på inköpslistan.' : 'Rätterna ovanför är på menyn, men listan räknar just nu med alla förslag.'}${tie ? ` ${esc(a.name)} och ${esc(b.name)} har lika många röster, och då går den som föreslogs först före.` : ''}</small></p></li>`);
+      const a = all[n - 1], b = all[n], tie = !dayOf(a) && a.voters.length === b.voters.length, booked = n > setting('dinners');
+      rows.splice(n, 0, `<li class="limit"><i></i><p>Här går gränsen för ${plural(n, 'middag', 'middagar')}<small>${only ? 'Rätterna ovanför är på menyn och på inköpslistan.' : 'Rätterna ovanför är på menyn, men listan räknar just nu med alla förslag.'}${booked ? ` Ni har bestämt dag för fler än ${plural(setting('dinners'), 'rätt', 'rätter')}, och alla de är med.` : ''}${tie ? ` ${esc(a.name)} och ${esc(b.name)} har lika många röster, och då går den som föreslogs först före.` : ''}</small></p></li>`);
     } else if (all.length < n) {
       rows.push(`<li class="empty"><p>Ni har ${plural(all.length, 'maträtt', 'maträtter')} till ${plural(n, 'middag', 'middagar')}. Föreslå ${n - all.length} till.</p></li>`);
     }
@@ -189,10 +200,10 @@
   }
 
   function drawLib() {
-    const q = $('libSearch').value.trim().toLowerCase(), have = new Set(Object.values(S.dishes).map(d => d.name.toLowerCase()));
-    const hits = RECIPES.filter(r => !q || [r.name, r.tag, ...r.ingredients.map(i => i.n)].join(' ').toLowerCase().includes(q));
-    fill($('lib'), hits.map(r => `<li><div><b>${esc(r.name)}</b><small>${esc(big([r.tag, 'cirka ' + r.time + ' min'].filter(Boolean).join(', ')))}. ${esc(big(r.ingredients.slice(0, 5).map(i => i.n).join(', ')))} med mera.</small></div>${have.has(r.name.toLowerCase()) ? '<span class="added">Tillagd</span>' : `<button class="primary" data-act="lib" data-id="${r.id}" data-f="l${r.id}" aria-label="Lägg till ${esc(r.name)}">Lägg till</button>`}</li>`).join('')
-      || '<li><small>Inget förslag matchar. Skriv rätten själv under Skriv en egen.</small></li>');
+    const q = $('libSearch').value.trim().toLowerCase(), have = new Set(dessertOf ? [] : Object.values(S.dishes).map(d => d.name.toLowerCase()));
+    const hits = (dessertOf ? DESSERTS : RECIPES).filter(r => !q || [r.name, r.tag, ...r.ingredients.map(i => i.n)].join(' ').toLowerCase().includes(q));
+    fill($('lib'), hits.map(r => `<li><div><b>${esc(r.name)}</b><small>${esc(big([r.tag, 'cirka ' + r.time + ' min'].filter(Boolean).join(', ')))}. ${esc(big(r.ingredients.slice(0, 5).map(i => i.n).join(', ')))}${r.ingredients.length > 5 ? ' med mera' : ''}.</small></div>${have.has(r.name.toLowerCase()) ? '<span class="added">Tillagd</span>' : `<button class="primary" data-act="lib" data-id="${r.id}" data-f="l${r.id}" aria-label="Lägg till ${esc(r.name)}">Lägg till</button>`}</li>`).join('')
+      || '<li><small>Inget förslag matchar. Skriv den själv under Skriv en egen.</small></li>');
   }
   function drawPeople() {
     fill($('people'), Object.entries(S.people).sort((a, b) => a[1].name.localeCompare(b[1].name, 'sv'))
@@ -236,7 +247,7 @@
   function addDish(d) {
     const id = newId(), dish = { ...d, by: me, at: Date.now() };
     put('dishes', id, dish); castVote(id);
-    const menu = rank({ ...S.dishes, [id]: dish }, { ...S.votes, ny: { dish: id, person: me } }).slice(0, setting('dinners'));
+    const all = rank({ ...S.dishes, [id]: dish }, { ...S.votes, ny: { dish: id, person: me } }), menu = all.slice(0, menuSize(all));
     toast(source() === 'alla' || menu.some(x => x.id === id) ? d.name + ' är tillagd, och ingredienserna finns på inköpslistan.'
       : d.name + ' är tillagd. Den kommer med på inköpslistan när den röstas upp på menyn.');
   }
@@ -305,7 +316,6 @@
     return e ? { extra: e, name: e.n, text: amount(e.u, e.a) } : findRow(qtyOf);
   };
   const dishesOf = r => Object.keys(r.per).filter(id => S.dishes[id]);
-  const without = (d, name) => d.ingredients.filter(i => canon(i.n) !== name);
   function openQty(id) {
     qtyOf = id;
     const r = qtyRow();
@@ -317,7 +327,7 @@
     $('qVal').value = $('qVal').defaultValue = shown;
     $('qErr').textContent = ''; $('qReset').hidden = !r.adj;
     $('qDrop').textContent = `Ta bort ur ${many ? 'recepten' : 'receptet'}`;
-    $('qDrop').hidden = !!r.extra || dishesOf(r).some(d => !without(S.dishes[d], r.name).length);  // en rätt behöver minst en ingrediens
+    $('qDrop').hidden = !!r.extra || dishesOf(r).some(id => partsOf(S.dishes[id]).some(p => (p.ingredients || []).every(i => canon(i.n) === r.name)));  // en rätt behöver minst en ingrediens
     qtyPreview();
     $('dlgQty').showModal(); $('qVal').focus(); $('qVal').select();
   }
@@ -351,64 +361,78 @@
   }
 
   // Skriver nya ingredienser i rätterna och nytt läge för raderna i listan. Ger tillbaka en funktion som ångrar.
-  function changeRows(ingredients, items) {
-    const setIng = m => { for (const [id, ing] of Object.entries(m)) if (S.dishes[id]) put('dishes', id, { ...S.dishes[id], ingredients: ing }); };
+  function changeRows(dishes, items) {
+    const setDishes = m => { for (const [id, part] of Object.entries(m)) if (S.dishes[id]) put('dishes', id, { ...S.dishes[id], ...part }); };
     const setItems = m => { for (const [k, v] of Object.entries(m)) if (v) put('items', k, v); else if (S.items[k]) del('items', k); };
-    const was = Object.fromEntries(Object.keys(ingredients).map(id => [id, S.dishes[id].ingredients])), had = Object.fromEntries(Object.keys(items).map(k => [k, S.items[k]]));
-    setIng(ingredients); setItems(items);
-    return () => { setIng(was); setItems(had); };
+    const was = Object.fromEntries(Object.keys(dishes).map(id => [id, eachPart(S.dishes[id], ing => ing)])), had = Object.fromEntries(Object.keys(items).map(k => [k, S.items[k]]));
+    setDishes(dishes); setItems(items);
+    return () => { setDishes(was); setItems(had); };
   }
   function renameItem(r, name, want) {
     const key = keyOf(canon(name)), persons = setting('persons'), { menu } = current(), there = findRow(key);
-    const ingredients = Object.fromEntries(dishesOf(r).map(id => [id, S.dishes[id].ingredients.map(i => canon(i.n) === r.name ? { ...i, n: name } : i)]));
+    const dishes = Object.fromEntries(dishesOf(r).map(id => [id, eachPart(S.dishes[id], ing => ing.map(i => canon(i.n) === r.name ? { ...i, n: name } : i))]));
     let item = mergeItems(want ? { ...S.items[r.key], adj: null } : S.items[r.key], S.items[key]);
     if (want && Object.keys(want).length) {
       // Finns varan redan på listan läggs mängderna ihop, annars blir det precis den mängd som skrevs in.
-      const next = shopping(menu.map(d => ingredients[d.id] ? { ...d, ingredients: ingredients[d.id] } : d), persons, { ...S.items, [r.key]: null, [key]: item }, S.brings).find(x => x.key === key);
+      const next = shopping(menu.map(d => ({ ...d, ...dishes[d.id] })), persons, { ...S.items, [r.key]: null, [key]: item }, S.brings).find(x => x.key === key);
       const adj = next && !next.brought ? adjustTo(next, addUp(want, there && !there.brought && !there.done ? there.left : {})) : null;
       const { adj: _, ...rest } = item || {};
       item = adj || rest.got ? { got: false, ...rest, ...(adj && { adj }) } : null;
     }
-    const undo = changeRows(ingredients, { [r.key]: null, [key]: item && { ...item, by: me || '', at: Date.now() } });
+    const undo = changeRows(dishes, { [r.key]: null, [key]: item && { ...item, by: me || '', at: Date.now() } });
     toast(`${big(r.name)} är utbytt mot ${canon(name)} i ${andList(r.from)}.`, undo);
   }
   function dropItem() {
     const r = qtyRow();
     $('dlgQty').close();
     if (!r || r.extra) return;
-    const undo = changeRows(Object.fromEntries(dishesOf(r).map(id => [id, without(S.dishes[id], r.name)])), { [r.key]: null });
+    const undo = changeRows(Object.fromEntries(dishesOf(r).map(id => [id, eachPart(S.dishes[id], ing => ing.filter(i => canon(i.n) !== r.name))])), { [r.key]: null });
     toast(`${big(r.name)} är borttagen ur ${andList(r.from)}.`, undo);
   }
 
-  // ---- Välja vem som lagar ----
+  // ---- Välja dag och kock ----
   let cook = null;  // { id, was, sel }: rätten, de som var valda när rutan öppnades och de som är valda nu
   function openCook(id) {
     const d = S.dishes[id];
     if (!d) return;
     cook = { id, was: new Set(cookIds(d)), sel: new Set(cookIds(d)) };
-    $('hC').textContent = 'Vem lagar ' + d.name + '?';
-    $('cName').value = '';
+    $('hC').textContent = 'När lagas ' + d.name + '?';
+    $('cName').value = ''; $('cDay').value = $('cDay').defaultValue = dayOf(d);
     drawCooks();
     $('dlgCook').showModal();
   }
+  const iso = t => [t.getFullYear(), String(t.getMonth() + 1).padStart(2, '0'), String(t.getDate()).padStart(2, '0')].join('-');
+  // Första dagen utan mat, räknat från den första som är bestämd.
+  function nextFree(taken) {
+    if (!taken.length) return '';
+    const [y, m, d] = [...taken].sort()[0].split('-'), t = new Date(y, m - 1, d), today = iso(new Date());
+    while (taken.includes(iso(t)) || iso(t) < today) t.setDate(t.getDate() + 1);
+    return iso(t);
+  }
   function drawCooks() {
     if (!S.dishes[cook.id]) return $('dlgCook').close();
+    const day = $('cDay').value, others = Object.entries(S.dishes).filter(([id, d]) => id !== cook.id && dayOf(d)), same = others.filter(([, d]) => d.day === day).map(([, d]) => d.name);
+    $('cDayInfo').textContent = day ? `${big(dayText(day))}.${same.length ? ` Då lagas också ${andList(same)}.` : ''}` : 'En rätt med bestämd dag är alltid med på menyn, oavsett röster.';
+    const free = nextFree(others.map(([, d]) => d.day));
+    $('cFree').hidden = !free || free === day; $('cFree').dataset.v = free; $('cFree').textContent = free ? 'Nästa lediga dag, ' + dayText(free) : '';
+    $('cNoDay').hidden = !day;
     const list = Object.entries(S.people).sort((a, b) => a[1].name.localeCompare(b[1].name, 'sv'));
     $('cHelp').textContent = list.length ? 'Välj en eller flera.' : 'Ingen har skrivit sitt namn än. Skriv vem som lagar.';
     $('cLabel').textContent = list.length ? 'Någon som inte finns med' : 'Namn';
     fill($('cooks'), list.map(([id, p]) => `<button type="button" data-act="cookp" data-id="${esc(id)}" data-f="k${esc(id)}" aria-pressed="${cook.sel.has(id)}">${esc(p.name)}</button>`).join(''));
   }
   function saveCooks() {
-    const d = S.dishes[cook.id], { was, sel } = cook;
+    const d = S.dishes[cook.id], { id, was, sel } = cook, day = $('cDay').value, newDay = day !== $('cDay').defaultValue;
     $('cName').value.split(/\s*(?:,|&|\soch\s)\s*/i).map(cleanName).filter(Boolean).forEach(n => sel.add(personId(n)));
     $('dlgCook').close();
     if (!d) return;
     // Bara det som ändrats här skrivs, så att någon annans val samtidigt inte försvinner.
     const cooks = [...new Set([...cookIds(d).filter(v => sel.has(v) || !was.has(v)), ...[...sel].filter(v => !was.has(v))])];
-    if (cooks.length === cookIds(d).length && cooks.every(v => cookIds(d).includes(v))) return;
-    put('dishes', cook.id, { ...d, cooks });
-    const names = namesOf(cooks);
-    toast(names.length ? `${andList(names)} lagar ${d.name}.` : `${d.name} har ingen kock än.`);
+    if (!newDay && cooks.length === cookIds(d).length && cooks.every(v => cookIds(d).includes(v))) return;
+    const { all, n } = current(), outside = all.findIndex(x => x.id === id) >= n, next = { ...d, cooks, ...(newDay && { day }) };
+    put('dishes', id, next);
+    const names = andList(namesOf(cooks)), when = dayOf(next) && dayText(dayOf(next));
+    toast((when ? `${d.name} lagas ${when}${names ? ' av ' + names : ''}.` : names ? `${names} lagar ${d.name}.` : `${d.name} har ingen dag eller kock än.`) + (when && outside ? ' Den är nu med på menyn.' : ''));
   }
 
   function setMode(m) {
@@ -417,19 +441,33 @@
     for (const b of $('dishTabs').children) b.setAttribute('aria-pressed', b.dataset.v === m);
     if (m === 'lib') drawLib(); else preview();
   }
-  function openDish(id) {
-    const d = id && S.dishes[id];
-    if (editing || d) $('fDish').reset();
-    editing = d ? id : null;
+  function openDish(id, dessert) {
+    const dish = id && S.dishes[id], d = dessert ? dish?.dessert : dish, key = (dessert ? 's' : 'd') + (id || '');
+    if (dessert && !dish) return;
+    if (d || formFor !== key) $('fDish').reset();  // ett påbörjat förslag ligger kvar om man råkar stänga
+    formFor = key; editing = !dessert && d ? id : null; dessertOf = dessert ? id : null;
     if (d) {
       $('dName').value = d.name; $('dAbout').value = d.about || ''; $('dServ').value = d.servings || 4; $('dHow').value = d.how || ''; $('dLink').value = d.link || '';
       $('dIng').value = (d.ingredients || []).map(i => i.a ? `${String(i.a).replace('.', ',')} ${i.u} ${i.n}` : i.n).join('\n');
     }
-    $('hD').textContent = d ? 'Ändra maträtten' : 'Lägg till maträtt';
-    $('dSave').textContent = d ? 'Spara ändringen' : 'Lägg till maträtten';
-    $('dishTabs').hidden = !!d; $('dErr').textContent = '';
-    setMode(d ? 'own' : mode);
+    $('hD').textContent = dessert ? 'Efterrätt till ' + dish.name : d ? 'Ändra maträtten' : 'Lägg till maträtt';
+    $('dNameLabel').textContent = dessert ? 'Efterrätt' : 'Maträtt';
+    $('dName').placeholder = dessert ? 'Blåbärspaj' : 'Älgfärsbiffar med gräddsås';
+    $('dIng').placeholder = dessert ? '400 g frysta blåbär\n2 dl vetemjöl\n100 g smör' : '600 g älgfärs\n2 gula lökar\n3 dl vispgrädde\nsalt';
+    $('dSave').textContent = d ? 'Spara ändringen' : dessert ? 'Lägg till efterrätten' : 'Lägg till maträtten';
+    $('aboutBox').hidden = !!dessert; $('dDrop').hidden = !(dessert && d);
+    $('dishTabs').hidden = !!d; $('dErr').textContent = ''; $('libSearch').value = '';
+    setMode(d ? 'own' : dessert ? 'lib' : mode);
     $('dlgDish').showModal();
+  }
+  function setDessert(id, dessert) {
+    const d = S.dishes[id];
+    if (!d) return;
+    const old = d.dessert, { menu } = current();
+    put('dishes', id, { ...d, dessert });
+    if (!dessert) toast(`${old.name} är borttagen som efterrätt till ${d.name}.`, () => S.dishes[id] && put('dishes', id, { ...S.dishes[id], dessert: old }));
+    else if (old) toast(dessert.name + ' är ändrad.');
+    else toast(`${dessert.name} är efterrätt till ${d.name}. ${menu.some(x => x.id === id) ? 'Ingredienserna finns på inköpslistan.' : 'Ingredienserna kommer med på inköpslistan när rätten är på menyn.'}`);
   }
   function preview() {
     fill($('dPrev'), parseList($('dIng').value).map(i => `<li><span>${esc([amount(i.u, i.a, false), i.n].filter(Boolean).join(' '))}</span></li>`).join(''));
@@ -437,17 +475,20 @@
   function saveDish() {
     const name = $('dName').value.trim(), ingredients = parseList($('dIng').value), link = $('dLink').value.trim();
     const servings = Math.round(+$('dServ').value);
-    const err = !name ? 'Skriv vad maträtten heter.' : !ingredients.length ? 'Skriv minst en ingrediens.'
+    const err = !name ? `Skriv vad ${dessertOf ? 'efterrätten' : 'maträtten'} heter.` : !ingredients.length ? 'Skriv minst en ingrediens.'
       : !(servings >= 1 && servings <= 40) ? 'Ange hur många mängderna räcker till, 1 till 40.'
       : link && !/^https?:\/\/\S+$/i.test(link) ? 'Länken behöver börja med https://' : '';
     $('dErr').textContent = err;
     if (err) return;
     const d = { name, about: $('dAbout').value.trim().replace(/\s+/g, ' '), servings, ingredients, how: $('dHow').value.trim(), link };
-    if (editing) {
+    if (dessertOf) {
+      const { about: _, ...dessert } = d;
+      setDessert(dessertOf, dessert);
+    } else if (editing) {
       put('dishes', editing, { ...S.dishes[editing], ...d });
       toast(name + ' är ändrad.');
     } else addDish(d);
-    $('dlgDish').close(); $('fDish').reset(); editing = null; preview();
+    $('dlgDish').close(); $('fDish').reset(); editing = null; formFor = ''; preview();
   }
 
   const copy = (text, ok) => {
@@ -473,7 +514,15 @@
     },
     add: () => asMe(() => openDish()),
     mode: b => setMode(b.dataset.v),
-    lib(b) { const r = RECIPES.find(x => x.id === b.dataset.id); addDish({ name: r.name, tag: r.tag, time: r.time, how: r.how, servings: r.servings, ingredients: r.ingredients }); },
+    lib(b) {
+      const r = (dessertOf ? DESSERTS : RECIPES).find(x => x.id === b.dataset.id), d = { name: r.name, tag: r.tag, time: r.time, how: r.how, servings: r.servings, ingredients: r.ingredients };
+      if (!dessertOf) return addDish(d);
+      $('dlgDish').close(); setDessert(dessertOf, d);
+    },
+    dessert: b => asMe(() => openDish(b.dataset.id, true)),
+    ddrop() { $('dlgDish').close(); setDessert(dessertOf, null); },
+    freeday(b) { $('cDay').value = b.dataset.v; drawCooks(); },
+    noday() { $('cDay').value = ''; drawCooks(); },
     vote: b => asMe(() => { const id = b.dataset.id, k = id + '_' + me; S.votes[k] ? del('votes', k) : castVote(id); }),
     open(b) { const id = b.dataset.id; open.has(id) ? open.delete(id) : open.add(id); draw(); },
     edit: b => asMe(() => openDish(b.dataset.id)),
@@ -547,6 +596,7 @@
     if (q || same) return saveQty(q, name);
     $('qErr').textContent = /^0+([.,]0+)?\s*\S*$/.test(v) && !r.extra ? 'Behöver ni inte köpa den, tryck Har redan i listan i stället.' : 'Jag förstår inte mängden. Skriv till exempel 2 kg eller 10 st.';
   });
+  for (const e of ['input', 'change']) $('cDay').addEventListener(e, drawCooks);
   $('fCook').addEventListener('submit', e => { e.preventDefault(); saveCooks(); });
   $('fDish').addEventListener('submit', e => { e.preventDefault(); saveDish(); });
   $('dIng').addEventListener('input', preview);

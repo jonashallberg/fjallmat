@@ -10,7 +10,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%238c1f14'/%3E%3Cpath d='M8 7l16 14M24 7L8 21M16 14v13' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body data-view="ratter">
 
@@ -122,9 +122,9 @@
     <ul id="lib"></ul>
   </div>
   <form id="fDish" hidden>
-    <label for="dName">Maträtt</label><input id="dName" maxlength="70" autocomplete="off" placeholder="Älgfärsbiffar med gräddsås">
-    <label for="dAbout">Kort beskrivning (valfritt)</label>
-    <textarea id="dAbout" rows="2" maxlength="200" placeholder="Snabblagad och mättande efter en dag i backen"></textarea>
+    <label for="dName" id="dNameLabel">Maträtt</label><input id="dName" maxlength="70" autocomplete="off" placeholder="Älgfärsbiffar med gräddsås">
+    <div id="aboutBox"><label for="dAbout">Kort beskrivning (valfritt)</label>
+    <textarea id="dAbout" rows="2" maxlength="200" placeholder="Snabblagad och mättande efter en dag i backen"></textarea></div>
     <label for="dIng">Ingredienser, en per rad</label>
     <textarea id="dIng" rows="8" maxlength="4000" placeholder="600 g älgfärs&#10;2 gula lökar&#10;3 dl vispgrädde&#10;salt"></textarea>
     <p class="help">Klistra gärna in från ett recept. Dl, msk och kg går också bra och räknas om till gram när det går.</p>
@@ -133,13 +133,18 @@
     <label for="dHow">Så gör du (valfritt)</label><textarea id="dHow" rows="3" maxlength="1500"></textarea>
     <label for="dLink">Länk till receptet (valfritt)</label><input id="dLink" maxlength="400" inputmode="url" placeholder="https://" autocomplete="off">
     <p id="dErr" class="err" role="alert"></p>
-    <button class="primary" id="dSave">Lägg till maträtten</button>
+    <div class="row"><button class="primary" id="dSave">Lägg till maträtten</button><button type="button" class="link" id="dDrop" data-act="ddrop">Ta bort efterrätten</button></div>
   </form>
 </dialog>
 
 <dialog id="dlgCook" aria-labelledby="hC">
   <form id="fCook" method="dialog">
-    <h2 id="hC"></h2><p id="cHelp" class="help"></p>
+    <h2 id="hC"></h2>
+    <label for="cDay">Dag</label>
+    <input id="cDay" type="date" aria-describedby="cDayInfo">
+    <p id="cDayInfo" class="help" aria-live="polite"></p>
+    <p class="more"><button type="button" class="link" id="cFree" data-act="freeday"></button><button type="button" class="link" id="cNoDay" data-act="noday">Ta bort dagen</button></p>
+    <h3>Vem lagar?</h3><p id="cHelp" class="help"></p>
     <div id="cooks" class="people"></div>
     <label for="cName" id="cLabel"></label>
     <input id="cName" autocomplete="off" maxlength="90" placeholder="Skriv namnet" enterkeyhint="done">
@@ -169,10 +174,10 @@
 
 <div id="toast" role="status" hidden><span></span><button data-act="undo">Ångra</button></div>
 
-<script src="config.js?v=5"></script>
-<script src="recipes.js?v=5"></script>
-<script src="logic.js?v=5"></script>
-<script src="store.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="config.js?v=6"></script>
+<script src="recipes.js?v=6"></script>
+<script src="logic.js?v=6"></script>
+<script src="store.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

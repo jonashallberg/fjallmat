@@ -1,6 +1,12 @@
 // Förslagen under "Välj ett förslag". Alla mängder är i gram och gäller 4 personer.
 // Lägg till egna genom att kopiera ett block. i: "gram namn, gram namn, …"
-window.RECIPES = [
+{
+const build = (list, prefix) => list.map((r, k) => ({
+  id: prefix + k, name: r.name, tag: r.tag || '', time: r.time, how: r.how, servings: 4,
+  ingredients: r.i.split(', ').map(s => { const m = s.match(/^(\S+) (.+)$/); return { n: m[2], a: +m[1], u: 'g' }; })
+}));
+
+window.RECIPES = build([
   { name: 'Tacos', time: 35, i: '500 nötfärs, 30 tacokrydda, 320 tortillabröd, 200 nachochips, 200 riven ost, 230 tacosås, 300 gräddfil, 280 majs, 350 gurka, 300 tomat, 200 isbergssallad, 120 rödlök',
     how: 'Bryn färsen, rör i kryddan och 150 g vatten och låt puttra i 5 minuter. Skär grönsakerna under tiden och värm bröden.' },
   { name: 'Spaghetti med köttfärssås', time: 45, i: '400 spaghetti, 500 nötfärs, 240 gul lök, 10 vitlök, 180 morot, 800 krossade tomater, 50 tomatpuré, 20 olivolja, 80 parmesan, 2 oregano',
@@ -31,7 +37,21 @@ window.RECIPES = [
     how: 'Tärna allt smått. Stek potatisen gyllene i smör för sig, stek sedan korv, bacon och lök och blanda. Servera med stekt ägg och rödbetor.' },
   { name: 'Gulaschsoppa', time: 120, i: '600 högrev, 600 potatis, 320 paprika, 240 gul lök, 15 vitlök, 400 krossade tomater, 50 tomatpuré, 12 paprikapulver, 4 kummin, 20 köttbuljong, 150 gräddfil, 400 lantbröd',
     how: 'Bryn köttet i småbitar med lök och kryddor. Koka det mört med tomater, buljong och 1000 g vatten i 75 minuter och lägg i potatis och paprika de sista 25.' }
-].map((r, k) => ({
-  id: 'r' + k, name: r.name, tag: r.tag || '', time: r.time, how: r.how, servings: 4,
-  ingredients: r.i.split(', ').map(s => { const m = s.match(/^(\S+) (.+)$/); return { n: m[2], a: +m[1], u: 'g' }; })
-}));
+], 'r');
+
+// Förslagen under "Lägg till efterrätt" på en maträtt.
+window.DESSERTS = build([
+  { name: 'Kladdkaka med grädde', time: 35, i: '50 smör, 60 ägg, 105 strösocker, 45 vetemjöl, 15 kakao, 4 vaniljsocker, 150 vispgrädde',
+    how: 'Smält smöret och rör ner resten utom grädden. Grädda i smord form i 175 grader i 15 till 20 minuter, kakan ska vara kladdig i mitten. Låt svalna och servera med vispad grädde.' },
+  { name: 'Våfflor med sylt och grädde', time: 30, i: '180 vetemjöl, 300 mjölk, 90 smör, 6 bakpulver, 150 jordgubbssylt, 200 vispgrädde',
+    how: 'Vispa mjöl, bakpulver och mjölk till en slät smet och rör ner smält smör. Grädda i varmt våffeljärn och servera med sylt och vispad grädde.' },
+  { name: 'Äppelsmulpaj med vaniljsås', time: 45, i: '600 äpple, 90 vetemjöl, 60 havregryn, 85 strösocker, 100 smör, 2 kanel, 300 vaniljsås',
+    how: 'Skiva äpplena i en form och strö över kanel. Nyp ihop mjöl, gryn, socker och smör till smulor och lägg över. Grädda i 225 grader i cirka 25 minuter.' },
+  { name: 'Chokladfondue med frukt', time: 15, i: '200 mörk choklad, 150 vispgrädde, 300 banan, 300 clementin, 100 marshmallows',
+    how: 'Värm grädden, ta den från värmen och rör ner hackad choklad tills såsen är slät. Doppa frukt och marshmallows.' },
+  { name: 'Glass med varma hallon', time: 10, i: '500 vaniljglass, 400 frysta hallon, 40 strösocker',
+    how: 'Koka upp hallon och socker och låt sjuda i 3 minuter. Häll såsen varm över glassen.' },
+  { name: 'Stekta bananer med glass', time: 15, i: '600 banan, 30 smör, 40 råsocker, 50 hasselnötter, 500 vaniljglass',
+    how: 'Dela bananerna på längden och stek dem i smör och socker tills de är gyllene. Servera med glass och hackade nötter.' }
+], 'e');
+}

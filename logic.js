@@ -33,7 +33,7 @@
   // Första träffen vinner, så "kokosmjölk" hinner bli skafferi innan "mjölk" blir mejeri.
   const GUESS = [
     [/fryst|frysta|glass$/, FRYS],
-    [/kokosmj|krossade|puré|passata|bönor|linser|ärtor|kikärt|pasta|spaghetti|makaron|nudl|ris$|mjöl(?!k)|stärkelse|socker|olja|vinäger|soja|sås$|buljong|fond$|ketchup|senap|majonnäs|sylt|honung|nötter|müsli|gryn|flingor|kaffe|^te$|choklad|chips|couscous|bulgur|quinoa|inlagd|cornichons|saltgurka|vin$|^öl$|jäst|juice|saft|^majs$|kex|knäcke/, SKAFF],
+    [/kokosmj|krossade|puré|passata|bönor|linser|ärtor|kikärt|pasta|spaghetti|makaron|nudl|ris$|mjöl(?!k)|stärkelse|socker|olja|vinäger|soja|sås$|buljong|fond$|ketchup|senap|majonnäs|sylt|honung|nötter|müsli|gryn|flingor|kaffe|^te$|choklad|kakao|marshmallow|chips|couscous|bulgur|quinoa|inlagd|cornichons|saltgurka|vin$|^öl$|jäst|juice|saft|^majs$|kex|knäcke/, SKAFF],
     [/krydd|^salt$|flingsalt|peppar$|pulver|kummin|curry|timjan|oregano|kanel|flakes|lagerblad|muskot|gurkmeja|vanilj/, KRYDDA],
     [/färs|kött|korv|kyckling|fläsk|bacon|skinka|lax|torsk|räk|fisk|biff|skav|lamm|kassler|chorizo|salami|högrev|tofu/, KOTT],
     [/mjölk|grädd|ost$|osten|smör|yoghurt|fil$|kvarg|ägg|crème|creme|mozzarella|parmesan|halloumi|cheddar|gruyère|emmentaler|keso|feta|margarin/, MEJERI],
@@ -131,11 +131,14 @@
     .replace(/[^a-z0-9]/g, c => c === ' ' ? '-' : '-' + c.codePointAt(0).toString(16) + '-').slice(0, 120);
 
   // ---- Rangordning och inköpslista ----
+  // Rätter med bestämd dag ligger först, i datumordning. Resten ordnas efter röster.
+  const dayOf = d => /^\d{4}-\d\d-\d\d$/.test(d?.day || '') ? d.day : '';
+  const byDay = (a, b) => { const x = dayOf(a), y = dayOf(b); return x === y ? 0 : !x ? 1 : !y ? -1 : x < y ? -1 : 1; };
   function rank(dishes, votes) {
     const by = {};
     for (const v of Object.values(votes)) if (dishes[v.dish]) (by[v.dish] ||= []).push(v.person);
     return Object.entries(dishes).map(([id, d]) => ({ ...d, id, voters: by[id] || [] }))
-      .sort((a, b) => b.voters.length - a.voters.length || (a.at || 0) - (b.at || 0) || (a.id < b.id ? -1 : 1));
+      .sort((a, b) => byDay(a, b) || b.voters.length - a.voters.length || (a.at || 0) - (b.at || 0) || (a.id < b.id ? -1 : 1));
   }
 
   // Vilka rätter räcker det som finns till? Finns = avbockat (item.got) plus medtaget (have).
@@ -169,6 +172,10 @@
   const lacking = (need, a) => Object.fromEntries(Object.entries(need).filter(([u]) => u !== 'x')
     .map(([u, v]) => [u, v - (a?.[u] || 0), v]).filter(([, d, v]) => d > Math.max(1e-6, v * .02)).map(([u, d]) => [u, d]));
 
+  // En maträtt kan ha en efterrätt. Den hör ihop med rätten men har egna ingredienser och ett eget antal portioner.
+  const partsOf = d => [d, d.dessert].filter(Boolean);
+  const eachPart = (d, fn) => ({ ingredients: fn(d.ingredients || []), ...(d.dessert && { dessert: { ...d.dessert, ingredients: fn(d.dessert.ingredients || []) } }) });
+
   const textOf = m => Object.entries(m).filter(([u]) => u !== 'x').map(([u, a]) => amount(u, a)).join(' + ');
 
   // Tolkar en mängd någon skriver vid en vara, "2 kg", "10 st" eller bara "2". Utan enhet gäller den som visas.
@@ -200,10 +207,10 @@
   function shopping(menu, persons, items, brings = {}) {
     const rows = new Map(), home = pantry(brings);
     for (const d of menu) {
-      const f = persons / (d.servings || 4);
-      for (const i of d.ingredients || []) {
-        const n = canon(i.n), key = keyOf(n);
-        if (!rows.has(key)) rows.set(key, { key, name: n, cat: category(n), need: {}, per: {} });
+      for (const part of partsOf(d)) for (const i of part.ingredients || []) {
+        const n = canon(i.n), key = keyOf(n), f = persons / (part.servings || 4);
+        if (!rows.has(key)) rows.set(key, { key, name: n, cat: category(n), need: {}, per: {}, parts: new Set() });
+        rows.get(key).parts.add(part);
         const r = rows.get(key), [u, a] = toBase(n, i.a ?? null, i.u);
         const v = a * (u === 'x' ? 1 : f), mine = r.per[d.id] ||= {};
         r.need[u] = (r.need[u] || 0) + v;
@@ -224,7 +231,7 @@
       const parts = Object.entries(brought ? r.need : done ? buy : left).filter(([u]) => u !== 'x');
       const same = Object.fromEntries(Object.entries(got || {}).map(([u, a]) => [u, a - (item.gotAdj?.[u] || 0)]));
       return { ...r, buy: onlyX && !adj ? { x: 0 } : buy, left, adj, zero, calc: adj ? textOf(lacking(raw, same)) : '',
-        brought, done, from: menu.filter(d => r.per[d.id]).map(d => d.name),
+        brought, done, from: [...r.parts].map(p => p.name),
         covered: covered(r, item, p?.have, brought || done), helped: !brought && Object.keys(p?.have || {}).some(u => r.need[u]),
         partial: !!got && !done && !brought && parts.some(([u]) => got[u] > 0),
         text: zero ? '0' : textOf(Object.fromEntries(parts)), hint: parts.length === 1 ? hint(r.name, ...parts[0]) : '' };
@@ -250,5 +257,5 @@
     return out.got || out.adj ? out : null;
   }
 
-  root.Logic = { CATS, category, canon, parseLine, parseList, toBase, amount, hint, keyOf, rank, shopping, progress, parseQty, adjustTo, textOf, addUp, mergeItems };
+  root.Logic = { CATS, category, canon, parseLine, parseList, toBase, amount, hint, keyOf, rank, shopping, progress, parseQty, adjustTo, textOf, addUp, mergeItems, partsOf, eachPart, dayOf };
 })(globalThis);
