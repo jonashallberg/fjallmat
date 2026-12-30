@@ -1,0 +1,453 @@
+(() => {
+  'use strict';
+  const { CATS, canon, parseLine, parseList, amount, hint, rank, shopping, progress } = Logic;
+  const { COLS, ls, newId, room, openStore, shared } = Store;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  const big = s => s ? s[0].toUpperCase() + s.slice(1) : '';
+  const andList = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' och ' + a[a.length - 1];
+
+  // ---- Tillstånd ----
+  const S = Object.fromEntries(COLS.map(c => [c, {}]));
+  const loaded = new Set(), open = new Set(), pending = {}, timers = {};
+  const LIMITS = { persons: [1, 40, 8], dinners: [1, 21, 6] };
+  let store = null, me = ls.get('fjallmat:jag'), view = ['lista', 'med'].includes(ls.get('fjallmat:vy')) ? ls.get('fjallmat:vy') : 'ratter';
+  let undo = null, afterWho = null, editing = null, mode = 'lib', askYes = null, toastTimer = 0, queued = false;
+
+  const setting = k => {
+    const [lo, hi, def] = LIMITS[k], v = Math.round(pending[k] ?? S.settings[k]?.v);
+    return v >= lo && v <= hi ? v : def;
+  };
+  const source = () => S.settings.source?.v === 'alla' ? 'alla' : 'meny';
+  const myName = () => (me && S.people[me]?.name) || '';
+  const ready = () => loaded.size === COLS.length;
+
+  // ---- Skriva ----
+  const failed = () => toast('Det gick inte att spara. Du kanske bara har läsbehörighet, eller så är nätet borta.');
+  const put = (c, id, d) => store.set(c, id, d).catch(failed);
+  const del = (c, id) => store.del(c, id).catch(failed);
+
+  function setSetting(k, v) {
+    const [lo, hi] = LIMITS[k];
+    pending[k] = Math.min(hi, Math.max(lo, v));
+    clearTimeout(timers[k]);
+    timers[k] = setTimeout(() => {
+      const sent = pending[k];
+      put('settings', k, { v: sent }).then(() => { if (pending[k] === sent) { delete pending[k]; render(); } });
+    }, 300);
+    render();
+  }
+
+  // ---- Visa ----
+  function render() {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; draw(); });
+  }
+  // Byter bara innehåll som ändrats, och lämnar tillbaka fokus till samma knapp.
+  function fill(el, html) {
+    if (el._html === html) return;
+    const f = el.contains(document.activeElement) ? document.activeElement.dataset.f : null;
+    el._html = html;
+    el.innerHTML = html;
+    if (f) el.querySelector('[data-f="' + CSS.escape(f) + '"]')?.focus({ preventScroll: true });
+  }
+
+  function current() {
+    const all = rank(S.dishes, S.votes), n = setting('dinners');
+    const menu = source() === 'alla' ? all : all.slice(0, n);
+    return { all, n, menu };
+  }
+
+  function draw() {
+    const persons = setting('persons'), { all, n, menu } = current(), needed = shopping(menu, persons, S.items, S.brings), prog = progress(menu, needed);
+    for (const k of ['persons', 'dinners']) if (document.activeElement !== $(k)) $(k).value = setting(k);
+    $('who').textContent = myName() ? 'Du är ' + myName() : 'Vem är du?';
+    $('wipe').hidden = !S.settings.demo;
+    drawDishes(all, n, persons, prog, needed);
+    drawShop(menu, persons, prog, needed);
+    drawMed(needed);
+    document.body.dataset.view = view;
+    for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-pressed', b.dataset.v === view);
+    for (const b of document.querySelectorAll('.shop .seg button')) b.setAttribute('aria-pressed', (b.dataset.v === 'med') === (view === 'med'));
+    $('nR').textContent = all.length || '';
+    if ($('dlgDish').open && mode === 'lib') drawLib();
+    if ($('dlgWho').open) drawPeople();
+  }
+
+  const CHECK = '<svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5l4 4 7-9"/></svg>';
+  // En ruta per vara, så att man ser både hur mycket som är klart och hur mycket som är kvar.
+  function progressRow(g) {
+    if (!g?.total) return '';
+    const left = g.total - g.have;
+    const text = left ? `${g.have} av ${plural(g.total, 'vara', 'varor')} finns` : 'Allt finns, klart att laga';
+    return `<div class="prog"><span class="cells" aria-hidden="true">${'<i class="on"></i>'.repeat(g.have)}${'<i></i>'.repeat(left)}</span><span class="ptext">${left ? '' : CHECK}${text}</span>${g.have && left && left < 4 ? `<span class="pleft">Kvar: ${esc(andList(g.missing))}</span>` : ''}</div>`;
+  }
+
+  function dishRow(d, out, persons, g, needed) {
+    const state = !g?.total ? '' : g.have === g.total ? ' ready' : g.have ? ' some' : ' none';
+    const has = new Set(needed.filter(r => r.covered.has(d.id)).map(r => r.name));
+    const line = (name, qty, ok) => `<li${ok ? ' class="got"' : ''}><span>${ok ? CHECK : ''}${esc(big(name))}${ok ? '<span class="vh">, finns</span>' : ''}</span><span>${esc(qty)}</span></li>`;
+    const mine = me && d.voters.includes(me), f = persons / (d.servings || 4), isOpen = open.has(d.id);
+    const names = d.voters.filter(v => S.people[v]).map(v => [v, S.people[v].name]).sort((a, b) => a[1].localeCompare(b[1], 'sv'));
+    const meta = [d.tag, d.time ? 'cirka ' + d.time + ' min' : '', S.people[d.by] ? 'förslag av ' + S.people[d.by].name : ''].filter(Boolean).join(', ');
+    const link = /^https?:\/\//i.test(d.link || '') ? d.link : '';
+    return `<li class="dish${out ? ' out' : ''}${state}" data-id="${esc(d.id)}">
+      <button class="vote" data-act="vote" data-id="${esc(d.id)}" data-f="v${esc(d.id)}" aria-pressed="${!!mine}" aria-label="Rösta på ${esc(d.name)}, ${plural(d.voters.length, 'röst', 'röster')} nu"><b>${d.voters.length}</b>${mine ? 'din röst' : d.voters.length === 1 ? 'röst' : 'röster'}</button>
+      <div><h3>${esc(d.name)}</h3>${meta ? `<p class="meta">${esc(big(meta))}</p>` : ''}
+      ${names.length ? `<ul class="chips" aria-label="Har röstat">${names.map(([v, nm]) => `<li${v === me ? ' class="me"' : ''}>${esc(nm)}</li>`).join('')}</ul>` : ''}
+      ${progressRow(g)}
+      <p class="more"><button class="link" data-act="open" data-id="${esc(d.id)}" data-f="o${esc(d.id)}" aria-expanded="${isOpen}">${isOpen ? 'Dölj receptet' : 'Visa receptet'}</button><button class="link" data-act="edit" data-id="${esc(d.id)}" data-f="e${esc(d.id)}">Ändra</button><button class="link" data-act="remove" data-id="${esc(d.id)}" data-f="r${esc(d.id)}">Ta bort</button></p>
+      ${isOpen ? `<div class="info"><p class="meta">Mängder för ${plural(persons, 'person', 'personer')}</p><ul>${(d.ingredients || []).map(i => line(i.n, amount(i.u, i.a && i.a * f, false), has.has(canon(i.n)))).join('')}</ul>${d.how ? `<p>${esc(d.how)}</p>` : ''}${link ? `<p><a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Öppna originalreceptet</a></p>` : ''}</div>` : ''}
+      </div></li>`;
+  }
+
+  function drawDishes(all, n, persons, prog, needed) {
+    const el = $('dishes');
+    if (!all.length) {
+      fill(el, ready() ? `<li class="empty"><h3>Vad ska ni äta i fjällen?</h3><p>Lägg upp den första maträtten. Ingredienserna hamnar på inköpslistan direkt, uträknade för ${plural(persons, 'person', 'personer')}.</p><button class="primary" data-act="add" data-f="add0">Välj bland förslagen</button></li>` : '');
+      return;
+    }
+    const rows = all.map((d, i) => dishRow(d, i >= n, persons, prog[d.id], needed));
+    const only = source() === 'meny';
+    if (all.length > n) {
+      const a = all[n - 1], b = all[n], tie = a.voters.length === b.voters.length;
+      rows.splice(n, 0, `<li class="limit"><i></i><p>Här går gränsen för ${plural(n, 'middag', 'middagar')}<small>${only ? 'Rätterna ovanför är på menyn och på inköpslistan.' : 'Rätterna ovanför är på menyn, men listan räknar just nu med alla förslag.'}${tie ? ` ${esc(a.name)} och ${esc(b.name)} har lika många röster, och då går den som föreslogs först före.` : ''}</small></p></li>`);
+    } else if (all.length < n) {
+      rows.push(`<li class="empty"><p>Ni har ${plural(all.length, 'maträtt', 'maträtter')} till ${plural(n, 'middag', 'middagar')}. Föreslå ${n - all.length} till.</p></li>`);
+    }
+    const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+    const before = new Map([...el.children].filter(li => li.dataset.id).map(li => [li.dataset.id, li.getBoundingClientRect().top]));
+    fill(el, rows.join(''));
+    if (!calm) for (const li of el.children) {  // låt rätten glida till sin nya plats när rösterna ändras
+      const dy = before.get(li.dataset.id) - li.getBoundingClientRect().top;
+      if (Math.abs(dy) > 2 && Math.abs(dy) < 1500) li.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.7,.2,1)' });
+    }
+  }
+
+  const TICK = '<span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5l4 4 7-9"/></svg></span>';
+  const MORE = 'Mer att köpa';
+  function listRows(needed) {
+    const rows = needed.filter(r => !r.brought).map(r => ({ ...r, act: 'tick', id: r.key,
+      sub: [r.partial ? 'en del är redan köpt, det här saknas' : andList(r.from), r.helped && 'resten tas med'].filter(Boolean).join(', ') }));
+    for (const [id, e] of Object.entries(S.extras)) {
+      const by = S.people[e.by]?.name;
+      rows.push({ id, act: 'tickx', name: e.n, cat: MORE, text: amount(e.u, e.a), hint: hint(canon(e.n), e.u, e.a), done: !!e.done, extra: true,
+        sub: by ? 'tillagd av ' + by : '', at: e.at || 0 });
+    }
+    // Avbockat stannar i sin grupp men sjunker sist. Senast tillagda överst.
+    return rows.sort((a, b) => a.done - b.done || (b.at || 0) - (a.at || 0));
+  }
+  function drawShop(menu, persons, prog, needed) {
+    const rows = listRows(needed), left = rows.filter(r => !r.done), done = rows.filter(r => r.done);
+    const item = r => `<div class="item${r.done ? ' done' : ''}"><button class="tick" role="checkbox" aria-checked="${r.done}" data-act="${r.act}" data-id="${esc(r.id)}" data-f="${r.act + esc(r.id)}">${TICK}<span><span class="n">${esc(r.name)}</span>${r.done || !r.sub ? '' : `<span class="sub">${esc(big(r.sub))}</span>`}</span><span class="q">${esc(r.text)}${r.hint && !r.done ? `<small>${esc(r.hint)}</small>` : ''}</span></button>${r.extra ? `<button class="x" data-act="delx" data-id="${esc(r.id)}" data-f="x${esc(r.id)}" aria-label="Ta bort ${esc(r.name)}">×</button>` : r.done ? '' : `<button class="have" data-act="have" data-id="${esc(r.id)}" data-f="h${esc(r.id)}" aria-label="${esc(big(r.name))} finns redan, köp inte">Har redan</button>`}</div>`;
+    let html = [MORE, ...CATS].map(c => {
+      const g = rows.filter(r => r.cat === c), k = g.filter(r => !r.done).length;
+      return g.length ? `<h3>${c}<span>${k ? k + ' kvar' : 'klart'}</span></h3>` + g.map(item).join('') : '';
+    }).join('');
+    if (!rows.length) html = `<p class="none">${ready() ? 'Listan fylls på när ni lägger upp maträtter.' : ''}</p>`;
+    else if (!left.length) html = '<p class="none">Allt är avbockat. Trevlig fjällvecka!</p>' + html;
+    fill($('shop'), html);
+    $('shopsub').textContent = menu.length ? `${plural(menu.length, 'middag', 'middagar')} för ${plural(persons, 'person', 'personer')}. ${done.length} av ${rows.length} varor avbockade, ${plural(Object.values(prog).filter(g => g.total && g.have === g.total).length, 'rätt klar', 'rätter klara')} att laga.` : '';
+    $('meter').style.width = rows.length ? done.length / rows.length * 100 + '%' : 0;
+    $('meter').classList.toggle('full', !!rows.length && !left.length);
+    $('nL').textContent = $('nL2').textContent = left.length || '';
+    if (document.activeElement !== $('source')) $('source').value = source();
+    document.querySelector('[data-act=uncheck]').hidden = !done.length;
+    document.querySelector('[data-act=copy]').hidden = !left.length;
+  }
+
+  function drawMed(needed) {
+    const list = Object.entries(S.brings).sort((a, b) => (b[1].at || 0) - (a[1].at || 0));
+    fill($('med'), list.map(([id, b]) => {
+      const n = canon(b.n), r = needed.find(x => x.name === n), by = S.people[b.by]?.name;
+      const use = !r ? 'Ingen rätt på menyn behöver den' : r.brought ? 'Räcker till ' + andList(r.from) : r.helped ? `Resten, ${r.text}, ligger på inköpslistan` : 'Går inte att räkna av, så varan ligger kvar på inköpslistan';
+      const qty = amount(b.u, b.a) || (r?.brought ? r.text : '');
+      return `<div class="item med"><span class="mtext"><span class="n">${esc(b.n)}</span><span class="sub">${esc((by ? by + ' tar med. ' : '') + use)}</span></span><span class="q">${esc(qty)}</span><button class="x" data-act="unbring" data-id="${esc(id)}" data-f="u${esc(id)}" aria-label="Ta inte med ${esc(b.n)}">×</button></div>`;
+    }).join('') || `<p class="none">${ready() ? 'Inget än. Skriv vad du tar med här, eller tryck Har redan vid en vara på inköpslistan.' : ''}</p>`);
+    $('nM').textContent = $('nM2').textContent = list.length || '';
+  }
+
+  function drawLib() {
+    const q = $('libSearch').value.trim().toLowerCase(), have = new Set(Object.values(S.dishes).map(d => d.name.toLowerCase()));
+    const hits = RECIPES.filter(r => !q || [r.name, r.tag, ...r.ingredients.map(i => i.n)].join(' ').toLowerCase().includes(q));
+    fill($('lib'), hits.map(r => `<li><div><b>${esc(r.name)}</b><small>${esc(big([r.tag, 'cirka ' + r.time + ' min'].filter(Boolean).join(', ')))}. ${esc(big(r.ingredients.slice(0, 5).map(i => i.n).join(', ')))} med mera.</small></div>${have.has(r.name.toLowerCase()) ? '<span class="added">Tillagd</span>' : `<button class="primary" data-act="lib" data-id="${r.id}" data-f="l${r.id}" aria-label="Lägg till ${esc(r.name)}">Lägg till</button>`}</li>`).join('')
+      || '<li><small>Inget förslag matchar. Skriv rätten själv under Skriv en egen.</small></li>');
+  }
+  function drawPeople() {
+    fill($('people'), Object.entries(S.people).sort((a, b) => a[1].name.localeCompare(b[1].name, 'sv'))
+      .map(([id, p]) => `<button type="button" data-act="iam" data-id="${esc(id)}" data-f="p${esc(id)}" aria-pressed="${id === me}">${esc(p.name)}</button>`).join(''));
+  }
+
+  function toast(text, undoFn) {
+    undo = undoFn || null;
+    const t = $('toast');
+    t.firstElementChild.textContent = text;
+    t.lastElementChild.hidden = !undo;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; undo = null; }, undo ? 8000 : 4500);
+  }
+  const ask = (title, text, yes, fn) => { $('hA').textContent = title; $('askText').textContent = text; $('askYes').textContent = yes; askYes = fn; $('dlgAsk').showModal(); };
+
+  // ---- Göra ----
+  function asMe(fn) {
+    if (myName()) return fn();
+    afterWho = fn;
+    drawPeople(); $('whoName').value = ''; $('dlgWho').showModal();
+  }
+  function iAm(id) {
+    me = id; ls.set('fjallmat:jag', id);
+    $('dlgWho').close(); render();
+    const fn = afterWho; afterWho = null; fn?.();
+  }
+  const castVote = id => put('votes', id + '_' + me, { dish: id, person: me });
+
+  function addDish(d) {
+    const id = newId(), dish = { ...d, by: me, at: Date.now() };
+    put('dishes', id, dish); castVote(id);
+    const menu = rank({ ...S.dishes, [id]: dish }, { ...S.votes, ny: { dish: id, person: me } }).slice(0, setting('dinners'));
+    toast(source() === 'alla' || menu.some(x => x.id === id) ? d.name + ' är tillagd, och ingredienserna finns på inköpslistan.'
+      : d.name + ' är tillagd. Den kommer med på inköpslistan när den röstas upp på menyn.');
+  }
+  function removeDish(id) {
+    const d = S.dishes[id], votes = Object.entries(S.votes).filter(([, v]) => v.dish === id);
+    if (!d) return;
+    del('dishes', id); votes.forEach(([k]) => del('votes', k));
+    toast(d.name + ' är borttagen.', () => { put('dishes', id, d); votes.forEach(([k, v]) => put('votes', k, v)); });
+  }
+
+  // Vilka rätter blir klara av en ändring? På mobilen syns maträtterna inte bredvid listan, så det sägs i klartext.
+  function finished(items, brings) {
+    const { menu } = current(), p = setting('persons'), of = (i, b) => progress(menu, shopping(menu, p, i, b));
+    const was = of(S.items, S.brings), is = of(items, brings);
+    const names = menu.filter(d => is[d.id].total && is[d.id].have === is[d.id].total && was[d.id].have < was[d.id].total).map(d => d.name);
+    return names.length ? 'Allt till ' + andList(names) + ' finns nu.' : '';
+  }
+
+  // Visa var en vara hamnade.
+  function pointAt(pane, f) {
+    draw();
+    const row = $(pane).querySelector('[data-f="' + CSS.escape(f) + '"]')?.closest('.item');
+    if (!row) return;
+    const r = row.getBoundingClientRect(), low = document.querySelector('.tabs').getBoundingClientRect().height;
+    if (r.top < 0 || r.bottom > innerHeight - low) row.scrollIntoView({ block: 'center' });
+    row.animate([{ background: '#ffd12e88' }, { background: 'transparent' }], { duration: 1600 });
+  }
+  function addExtra(x) {
+    const n = canon(x.n), same = Object.entries(S.extras).find(([, e]) => canon(e.n) === n);
+    const save = (id, e) => { S.extras = { ...S.extras, [id]: e }; put('extras', id, e); pointAt('shop', 'tickx' + id); };
+    if (same) {
+      const [id, e] = same;
+      if (e.done) return save(id, { ...e, ...(x.a ? { a: x.a, u: x.u } : {}), done: false, at: Date.now() });
+      if (!x.a) { pointAt('shop', 'tickx' + id); return toast(big(e.n) + ' står redan på listan.'); }
+      if (!e.a || e.u === x.u) {
+        const a = (e.a || 0) + x.a;
+        save(id, { ...e, a, u: x.u });
+        return toast(`${big(e.n)} stod redan på listan. Nu är det ${amount(x.u, a)}.`);
+      }
+    } else if (!x.a) {
+      const r = shopping(current().menu, setting('persons'), S.items, S.brings).find(r => r.name === n && !r.done && !r.brought);
+      if (r) { pointAt('shop', 'tick' + r.key); return toast(`${big(r.name)} står redan på listan${r.text ? ', ' + r.text : ''}.`); }
+    }
+    save(newId(), { ...x, done: false, by: me || '', at: Date.now() });
+  }
+  // Det någon tar med försvinner från inköpslistan, även om det låg under Mer att köpa.
+  function addBring(x) {
+    const n = canon(x.n), id = newId(), b = { ...x, by: me, at: Date.now() };
+    const old = Object.entries(S.extras).filter(([, e]) => canon(e.n) === n && !e.done);
+    const done = finished(S.items, { ...S.brings, [id]: b });
+    S.brings = { ...S.brings, [id]: b };
+    put('brings', id, b);
+    for (const [k, e] of old) x.a && e.a && e.u === x.u && e.a > x.a ? put('extras', k, { ...e, a: e.a - x.a }) : del('extras', k);
+    render();
+    toast(`Du tar med ${x.n.toLowerCase()}. ${done}`.trim(), () => { del('brings', id); old.forEach(([k, e]) => put('extras', k, e)); });
+  }
+
+  function setMode(m) {
+    mode = m;
+    $('paneLib').hidden = m !== 'lib'; $('fDish').hidden = m !== 'own';
+    for (const b of $('dishTabs').children) b.setAttribute('aria-pressed', b.dataset.v === m);
+    if (m === 'lib') drawLib(); else preview();
+  }
+  function openDish(id) {
+    const d = id && S.dishes[id];
+    if (editing || d) $('fDish').reset();
+    editing = d ? id : null;
+    if (d) {
+      $('dName').value = d.name; $('dServ').value = d.servings || 4; $('dHow').value = d.how || ''; $('dLink').value = d.link || '';
+      $('dIng').value = (d.ingredients || []).map(i => i.a ? `${String(i.a).replace('.', ',')} ${i.u} ${i.n}` : i.n).join('\n');
+    }
+    $('hD').textContent = d ? 'Ändra maträtten' : 'Lägg till maträtt';
+    $('dSave').textContent = d ? 'Spara ändringen' : 'Lägg till maträtten';
+    $('dishTabs').hidden = !!d; $('dErr').textContent = '';
+    setMode(d ? 'own' : mode);
+    $('dlgDish').showModal();
+  }
+  function preview() {
+    fill($('dPrev'), parseList($('dIng').value).map(i => `<li><span>${esc([amount(i.u, i.a, false), i.n].filter(Boolean).join(' '))}</span></li>`).join(''));
+  }
+  function saveDish() {
+    const name = $('dName').value.trim(), ingredients = parseList($('dIng').value), link = $('dLink').value.trim();
+    const servings = Math.round(+$('dServ').value);
+    const err = !name ? 'Skriv vad maträtten heter.' : !ingredients.length ? 'Skriv minst en ingrediens.'
+      : !(servings >= 1 && servings <= 40) ? 'Ange hur många mängderna räcker till, 1 till 40.'
+      : link && !/^https?:\/\/\S+$/i.test(link) ? 'Länken behöver börja med https://' : '';
+    $('dErr').textContent = err;
+    if (err) return;
+    const d = { name, servings, ingredients, how: $('dHow').value.trim(), link };
+    if (editing) {
+      put('dishes', editing, { ...S.dishes[editing], ...d });
+      toast(name + ' är ändrad.');
+    } else addDish(d);
+    $('dlgDish').close(); $('fDish').reset(); editing = null; preview();
+  }
+
+  const copy = (text, ok) => {
+    const p = navigator.clipboard?.writeText(text) || Promise.reject();
+    p.then(() => toast(ok), () => toast('Webbläsaren tillät inte kopiering.'));
+  };
+  function copyList() {
+    const persons = setting('persons'), left = listRows(shopping(current().menu, persons, S.items, S.brings)).filter(r => !r.done);
+    copy(['Inköpslista för ' + plural(persons, 'person', 'personer'),
+      ...[...CATS, MORE].map(c => { const g = left.filter(r => r.cat === c); return g.length ? '\n' + c + '\n' + g.map(r => '- ' + big(r.name) + (r.text ? ', ' + r.text : '') + (r.hint ? ' (' + r.hint + ')' : '')).join('\n') : ''; }).filter(Boolean)
+    ].join('\n'), 'Inköpslistan är kopierad.');
+  }
+
+  const ACT = {
+    who() { afterWho = null; drawPeople(); $('whoName').value = ''; $('dlgWho').showModal(); },
+    iam: b => iAm(b.dataset.id),
+    close: b => b.closest('dialog').close(),
+    step: b => setSetting(b.dataset.k, setting(b.dataset.k) + +b.dataset.d),
+    view(b) {
+      view = b.dataset.v; ls.set('fjallmat:vy', view); draw();
+      document.querySelector('.shopin').scrollTop = 0;
+      if (b.closest('.tabs')) scrollTo(0, 0);
+    },
+    add: () => asMe(() => openDish()),
+    mode: b => setMode(b.dataset.v),
+    lib(b) { const r = RECIPES.find(x => x.id === b.dataset.id); addDish({ name: r.name, tag: r.tag, time: r.time, how: r.how, servings: r.servings, ingredients: r.ingredients }); },
+    vote: b => asMe(() => { const id = b.dataset.id, k = id + '_' + me; S.votes[k] ? del('votes', k) : castVote(id); }),
+    open(b) { const id = b.dataset.id; open.has(id) ? open.delete(id) : open.add(id); draw(); },
+    edit: b => asMe(() => openDish(b.dataset.id)),
+    remove: b => removeDish(b.dataset.id),
+    tick(b) {
+      const key = b.dataset.id, r = shopping(current().menu, setting('persons'), S.items, S.brings).find(x => x.key === key);
+      if (!r) return;
+      if (r.done) return del('items', key);
+      const it = { got: r.buy, for: Object.keys(r.per), by: me || '', at: Date.now() }, done = finished({ ...S.items, [key]: it }, S.brings);
+      put('items', key, it);
+      if (done) toast(done);
+    },
+    tickx(b) { const e = S.extras[b.dataset.id]; if (e) put('extras', b.dataset.id, { ...e, done: !e.done }); },
+    have(b) {
+      const r = shopping(current().menu, setting('persons'), S.items, S.brings).find(x => x.key === b.dataset.id);
+      if (r) asMe(() => addBring({ n: r.name, a: null, u: '' }));
+    },
+    unbring(b) {
+      const id = b.dataset.id, e = S.brings[id];
+      if (!e) return;
+      del('brings', id);
+      toast(big(e.n) + ' tas inte med längre.', () => put('brings', id, e));
+    },
+    delx(b) { const id = b.dataset.id, e = S.extras[id]; if (!e) return; del('extras', id); toast(e.n + ' är borttagen.', () => put('extras', id, e)); },
+    uncheck() {
+      const items = Object.entries(S.items), ex = Object.entries(S.extras).filter(([, e]) => e.done);
+      items.forEach(([k]) => del('items', k)); ex.forEach(([k, e]) => put('extras', k, { ...e, done: false }));
+      toast('Alla bockar är borta.', () => { items.forEach(([k, v]) => put('items', k, v)); ex.forEach(([k, e]) => put('extras', k, e)); });
+    },
+    copy: copyList,
+    share: () => copy(location.href, 'Länken är kopierad. Skicka den till gänget.'),
+    undo() { const fn = undo; $('toast').hidden = true; undo = null; fn?.(); },
+    wipe: () => ask('Rensa exemplet?', 'Alla maträtter, namn, röster, varor och bockar tas bort, så att ni kan börja med en tom lista. Det går inte att ångra.', 'Rensa allt', async () => {
+      const all = ['dishes', 'votes', 'items', 'extras', 'brings', 'people'].flatMap(c => Object.keys(S[c]).map(id => [c, id]));
+      while (all.length) await Promise.all(all.splice(0, 8).map(([c, id]) => del(c, id)));
+      await del('settings', 'demo');
+    }),
+    create() { room.create(); startScreen(false); draw(); connect(); }
+  };
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-act]');
+    if (b && (store || ['create', 'view', 'close'].includes(b.dataset.act))) ACT[b.dataset.act](b);
+    else if (e.target.nodeName === 'DIALOG') e.target.close();
+  });
+  $('askYes').addEventListener('click', () => { $('dlgAsk').close(); askYes?.(); });
+  $('dlgWho').addEventListener('close', () => setTimeout(() => { if (!$('dlgWho').open) afterWho = null; }));
+  $('fWho').addEventListener('submit', e => {
+    e.preventDefault();
+    const name = $('whoName').value.trim().replace(/\s+/g, ' ');
+    if (!name) return $('whoName').focus();
+    const old = Object.entries(S.people).find(([, p]) => p.name.toLowerCase() === name.toLowerCase());
+    const id = old ? old[0] : newId();
+    if (!old) { const p = { name, at: Date.now() }; S.people = { ...S.people, [id]: p }; put('people', id, p); }
+    iAm(id);
+  });
+  $('fDish').addEventListener('submit', e => { e.preventDefault(); saveDish(); });
+  $('dIng').addEventListener('input', preview);
+  $('libSearch').addEventListener('input', drawLib);
+  $('extra').addEventListener('submit', e => {
+    e.preventDefault();
+    const x = parseLine($('extraText').value);
+    if (!x || !store) return;
+    addExtra(x);
+    $('extraText').value = '';
+  });
+  $('bring').addEventListener('submit', e => {
+    e.preventDefault();
+    const x = parseLine($('bringText').value);
+    if (!x || !store) return;
+    asMe(() => { addBring(x); $('bringText').value = ''; });
+  });
+  $('source').addEventListener('change', () => store && put('settings', 'source', { v: $('source').value }));
+  for (const k of ['persons', 'dinners']) {
+    $(k).addEventListener('change', () => { const v = parseInt($(k).value, 10); if (v > 0) setSetting(k, v); $(k).value = setting(k); });
+    $(k).addEventListener('focus', () => $(k).select());
+    $(k).addEventListener('keydown', e => { if (e.key === 'Enter') $(k).blur(); });
+  }
+
+  // ---- Start ----
+  const STATUS = {
+    local: 'Testläge: sparas bara i den här webbläsaren.',
+    demo: 'Sparat. Ändringar syns direkt på alla enheter som har sidan öppen.',
+    live: 'Alla med länken ser samma lista.',
+    connecting: 'Hämtar listan…',
+    offline: 'Ingen kontakt just nu. Låt sidan vara öppen, så skickas ändringarna när nätet är tillbaka.',
+    slow: 'Listan svarar inte. Kontrollera att du har nät.',
+    denied: 'Databasen släpper inte in den här länken. Kontrollera reglerna i Firebase.',
+    lost: 'Kontakten med listan bröts. Ladda om sidan.'
+  };
+  let status = 'connecting';
+  const showStatus = () => { $('status').textContent = status === 'demo' && S.settings.demo ? 'Exempel med påhittade namn och röster. Allt går att ändra.' : STATUS[status]; };
+
+  function connect() {
+    if (shared()) $('share').hidden = false;
+    openStore({
+      onData(col, map) { S[col] = map; loaded.add(col); showStatus(); render(); },
+      onStatus(s) { status = s; showStatus(); }
+    }).then(s => { store = s; render(); }, () => { status = 'slow'; showStatus(); });
+  }
+
+  function startScreen(on) {
+    $('start').hidden = !on;
+    $('app').hidden = document.querySelector('.bar').hidden = $('who').hidden = on;
+    document.body.classList.toggle('nostart', on);
+  }
+  const start = saved => {
+    if (shared()) {
+      const code = room.current() || room.last();
+      addEventListener('hashchange', () => location.reload());
+      if (code) room.enter(code);
+      else return startScreen(true);
+    }
+    draw(); connect();
+    // En ny version av sidan laddar om den. Halvskriven text följer med.
+    if (saved?.f) for (const [k, v] of Object.entries(saved.f)) if ($(k)) $(k).value = v;
+    if (saved?.own) { mode = 'own'; setMode('own'); $('dlgDish').showModal(); }
+  };
+  const fields = ['dName', 'dIng', 'dServ', 'dHow', 'dLink', 'extraText', 'bringText'];
+  const hot = window.claude?.hot;
+  hot?.snapshot?.(() => ({ own: $('dlgDish').open && mode === 'own' && !editing, f: editing ? {} : Object.fromEntries(fields.map(k => [k, $(k).value])) }));
+  hot?.ready ? hot.ready(start) : start(hot?.data);
+})();

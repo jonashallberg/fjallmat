@@ -1,0 +1,58 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "trips": {
+      "$trip": {
+        ".read": "$trip.matches(/^[a-z0-9]{20}$/)",
+        "settings": {
+          "$id": {
+            ".write": "$trip.matches(/^[a-z0-9]{20}$/)",
+            ".validate": "$id.length <= 20 && newData.hasChild('v')",
+            "v": { ".validate": "(newData.isNumber() && newData.val() >= 1 && newData.val() <= 40) || (newData.isString() && newData.val().length <= 10)" },
+            "$other": { ".validate": false }
+          }
+        },
+        "people": {
+          "$id": {
+            ".write": "$trip.matches(/^[a-z0-9]{20}$/)",
+            ".validate": "$id.length <= 40 && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 40"
+          }
+        },
+        "dishes": {
+          "$id": {
+            ".write": "$trip.matches(/^[a-z0-9]{20}$/)",
+            ".validate": "$id.length <= 40 && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 80 && newData.hasChild('ingredients')",
+            "how": { ".validate": "newData.isString() && newData.val().length <= 2000" },
+            "link": { ".validate": "newData.isString() && newData.val().length <= 500" }
+          }
+        },
+        "votes": {
+          "$id": {
+            ".write": "$trip.matches(/^[a-z0-9]{20}$/)",
+            ".validate": "$id.length <= 90 && newData.child('dish').isString() && newData.child('person').isString()"
+          }
+        },
+        "items": {
+          "$id": {
+            ".write": "$trip.matches(/^[a-z0-9]{20}$/)",
+            ".validate": "$id.length <= 130 && newData.hasChild('got')"
+          }
+        },
+        "extras": {
+          "$id": {
+            ".write": "$trip.matches(/^[a-z0-9]{20}$/)",
+            ".validate": "$id.length <= 40 && newData.child('n').isString() && newData.child('n').val().length <= 80"
+          }
+        },
+        "brings": {
+          "$id": {
+            ".write": "$trip.matches(/^[a-z0-9]{20}$/)",
+            ".validate": "$id.length <= 40 && newData.child('n').isString() && newData.child('n').val().length <= 80"
+          }
+        },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}

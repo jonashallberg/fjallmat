@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Fjällmat</title>
+<meta name="claude:search" content="Gemensam matplanering och inköpslista på svenska för ett gäng som ska till fjällen. Man lägger upp maträtter, röstar på dem, och de mest omröstade rätterna blir en inköpslista i en sidopanel, uträknad efter antal personer och med rutor att bocka av. Det folk redan har läggs under Tar med och dras av. Varje maträtt blir gul när en del av varorna finns och grön när allt finns. Vit snö, röd stuga och röda ledkryss. Kallas också matsedel, veckomeny, omröstning, shoppinglista.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#8c1f14">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%238c1f14'/%3E%3Cpath d='M8 7l16 14M24 7L8 21M16 14v13' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="ratter">
+
+<header>
+  <svg class="scene" viewBox="0 0 1440 320" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+    <defs>
+      <linearGradient id="gSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="s1"/><stop offset="1" class="s2"/></linearGradient>
+      <linearGradient id="gHill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="h1"/><stop offset="1" class="h2"/></linearGradient>
+      <g id="kryss"><path class="pole" d="M0 0V-58"/><path class="cross" d="M-15 -62L15 -38M15 -62L-15 -38"/></g>
+      <g id="gran"><path class="tree" d="M0 -74L-13 -46H-7L-20 -22H-9L-24 0H24L9 -22H20L7 -46H13Z"/><path class="snowcap" d="M0 -74L-13 -46Q-2 -52 3 -60ZM-20 -22Q-8 -26 4 -40L-7 -46ZM-24 0Q-6 -5 6 -18L-9 -22Z"/></g>
+    </defs>
+    <rect width="1440" height="320" fill="url(#gSky)"/>
+    <circle class="sun" cx="930" cy="92" r="30"/>
+    <path class="far" d="M0 232C120 190 190 168 280 172S420 214 520 208C600 203 640 128 716 122C770 118 790 196 850 200C910 203 926 132 986 126C1060 119 1110 190 1200 186S1360 150 1440 158V320H0Z"/>
+    <path class="mid" d="M560 262C660 238 730 206 800 214C880 222 930 236 1010 212C1090 188 1150 112 1236 98C1300 88 1370 130 1440 146V320H560Z"/>
+    <path class="midshade" d="M1236 98C1300 88 1370 130 1440 146V320H1290C1310 262 1262 236 1282 190C1292 164 1250 138 1236 98ZM800 214C880 222 930 236 1010 212C960 250 900 246 850 268C852 244 822 236 800 214Z"/>
+    <path fill="url(#gHill)" d="M0 268C160 236 330 246 520 262S880 282 1040 258S1320 226 1440 236V321H0Z"/>
+    <path class="track" d="M0 312C240 270 520 300 760 292S1010 276 1110 266"/>
+    <use href="#gran" x="1010" y="262" transform="translate(0 0)"/><use href="#gran" transform="translate(1046 268) scale(.72)"/>
+    <use href="#gran" transform="translate(1384 252) scale(1.25)"/><use href="#gran" transform="translate(1346 254) scale(.8)"/>
+    <g class="cabin">
+      <path class="castshade" d="M1098 268L1040 284H1240L1318 262Z"/>
+      <path class="wall" d="M1100 208H1230V268H1100Z"/><path class="wall2" d="M1230 208L1274 160L1318 208V264L1230 268Z"/>
+      <path class="plank" d="M1113 208V268M1126 208V268M1139 208V268M1152 208V268M1165 208V268M1178 208V268M1191 208V268M1204 208V268M1217 208V268"/>
+      <path class="knut" d="M1100 208V268M1230 206V268M1318 208V264"/>
+      <path class="win" d="M1116 222H1142V246H1116ZM1192 222H1218V246H1192ZM1260 214H1288V240H1260Z"/>
+      <path class="frame" d="M1116 222H1142V246H1116ZM1129 222V246M1192 222H1218V246H1192ZM1205 222V246M1260 214H1288V240H1260ZM1274 214V240"/>
+      <path class="door" d="M1156 224H1178V268H1156Z"/>
+      <path class="chim" d="M1150 128H1172V160H1150Z"/><path class="roofshade" d="M1147 122H1175V130H1147Z"/><path class="roof" d="M1086 212L1130 156Q1134 150 1142 150H1268Q1276 150 1281 156L1330 212L1318 214L1274 164L1230 214Z"/>
+      <path class="roofshade" d="M1274 164L1268 150Q1276 150 1281 156L1330 212L1318 214ZM1086 212L1090 206H1236L1230 214Z"/>
+      <path class="smoke" d="M1161 112C1151 98 1176 90 1164 74S1182 52 1172 38"/>
+    </g>
+    <use href="#kryss" transform="translate(1000 284) scale(.62)"/><use href="#kryss" transform="translate(890 294) scale(.76)"/>
+    <use href="#kryss" transform="translate(752 302) scale(.92)"/><use href="#kryss" transform="translate(580 308) scale(1.1)"/>
+    <use href="#kryss" transform="translate(370 312) scale(1.3)"/><use href="#kryss" transform="translate(120 318) scale(1.5)"/>
+  </svg>
+  <h1>Fjällmat</h1>
+  <button id="who" class="who" data-act="who">Vem är du?</button>
+</header>
+
+<section class="bar" aria-label="Inställningar">
+  <p class="sentence">
+    <span class="nowrap">Vi är <span class="step"><button data-act="step" data-k="persons" data-d="-1" aria-label="En person färre">−</button><input id="persons" inputmode="numeric" autocomplete="off" aria-label="Antal personer" value="8" maxlength="2"><button data-act="step" data-k="persons" data-d="1" aria-label="En person fler">+</button></span> personer</span>
+    <span class="nowrap">och lagar <span class="step"><button data-act="step" data-k="dinners" data-d="-1" aria-label="En middag färre">−</button><input id="dinners" inputmode="numeric" autocomplete="off" aria-label="Antal middagar" value="6" maxlength="2"><button data-act="step" data-k="dinners" data-d="1" aria-label="En middag fler">+</button></span> middagar</span>
+  </p>
+  <p class="status"><span id="status" role="status">Hämtar listan…</span> <button id="share" class="link" data-act="share" hidden>Kopiera länken till gänget</button><button id="wipe" class="link" data-act="wipe" hidden>Rensa exemplet</button></p>
+</section>
+
+<main id="app">
+  <section class="dishes" aria-labelledby="hR">
+    <div class="head"><h2 id="hR">Maträtter</h2><button class="primary" data-act="add">Lägg till maträtt</button></div>
+    <ol id="dishes"></ol>
+  </section>
+  <aside class="shop" aria-label="Inköpslista och det ni tar med">
+    <div class="shopin">
+      <div class="seg wide-only" role="group" aria-label="Visa">
+        <button data-act="view" data-v="lista">Att köpa <b id="nL2"></b></button><button data-act="view" data-v="med">Tar med <b id="nM2"></b></button>
+      </div>
+      <section id="paneList" aria-labelledby="hL">
+        <h2 id="hL">Inköpslista</h2>
+        <p id="shopsub"></p>
+        <div class="meter" aria-hidden="true"><i id="meter"></i></div>
+        <p class="src"><label for="source">Räknar med</label><select id="source"><option value="meny">rätterna på menyn</option><option value="alla">alla förslag</option></select></p>
+        <form id="extra" class="addrow"><input id="extraText" autocomplete="off" maxlength="80" aria-label="Mer att köpa" placeholder="Mer att köpa, t.ex. toapapper"><button class="primary">Lägg till</button></form>
+        <div id="shop"></div>
+        <p class="foot"><button class="link" data-act="copy">Kopiera listan som text</button><button class="link" data-act="uncheck">Ta bort alla bockar</button></p>
+      </section>
+      <section id="paneMed" aria-labelledby="hM">
+        <h2 id="hM">Tar med</h2>
+        <p class="lead">Det ni redan har och tar med hemifrån. Det dras av från inköpslistan och räknas som klart för maträtterna.</p>
+        <form id="bring" class="addrow"><input id="bringText" autocomplete="off" maxlength="80" aria-label="Något du tar med" placeholder="Jag tar med, t.ex. 300 g ris"><button class="primary">Lägg till</button></form>
+        <div id="med"></div>
+      </section>
+    </div>
+  </aside>
+</main>
+
+<section id="start" class="start" hidden>
+  <h2>Starta en ny resa</h2>
+  <p>Ni får en egen länk. Alla som har den kan lägga till maträtter, rösta och bocka av i samma lista. Ingen behöver logga in.</p>
+  <p>Har du redan fått en länk av någon i gänget? Öppna den i stället, annars hamnar du i en egen, tom lista.</p>
+  <button class="primary" data-act="create">Skapa resan</button>
+</section>
+
+<nav class="tabs" aria-label="Vy">
+  <button data-act="view" data-v="ratter">Maträtter <b id="nR"></b></button>
+  <button data-act="view" data-v="lista">Att köpa <b id="nL"></b></button>
+  <button data-act="view" data-v="med">Tar med <b id="nM"></b></button>
+</nav>
+
+<dialog id="dlgWho" aria-labelledby="hW">
+  <form method="dialog" id="fWho">
+    <h2 id="hW">Vem är du?</h2>
+    <p>Namnet visas vid dina förslag och röster.</p>
+    <div id="people" class="people"></div>
+    <label for="whoName">Nytt namn</label>
+    <div class="row"><input id="whoName" autocomplete="given-name" maxlength="24"><button class="primary" value="ok">Fortsätt</button></div>
+    <button type="button" class="link" data-act="close">Avbryt</button>
+  </form>
+</dialog>
+
+<dialog id="dlgDish" class="wide" aria-labelledby="hD">
+  <div class="head"><h2 id="hD">Lägg till maträtt</h2><button type="button" class="link" data-act="close">Stäng</button></div>
+  <div class="seg" id="dishTabs" role="group" aria-label="Sätt att lägga till">
+    <button type="button" data-act="mode" data-v="lib">Välj ett förslag</button><button type="button" data-act="mode" data-v="own">Skriv en egen</button>
+  </div>
+  <div id="paneLib">
+    <input id="libSearch" type="search" aria-label="Sök bland förslagen" placeholder="Sök rätt eller ingrediens" autocomplete="off">
+    <ul id="lib"></ul>
+  </div>
+  <form id="fDish" hidden>
+    <label for="dName">Maträtt</label><input id="dName" maxlength="70" autocomplete="off" placeholder="Älgfärsbiffar med gräddsås">
+    <label for="dIng">Ingredienser, en per rad</label>
+    <textarea id="dIng" rows="8" maxlength="4000" placeholder="600 g älgfärs&#10;2 gula lökar&#10;3 dl vispgrädde&#10;salt"></textarea>
+    <p class="help">Klistra gärna in från ett recept. Dl, msk och kg går också bra och räknas om till gram när det går.</p>
+    <ul id="dPrev" class="prev" aria-live="polite"></ul>
+    <div class="row"><label for="dServ">Mängderna räcker till</label><input id="dServ" class="num" inputmode="numeric" value="4" maxlength="2"><span>personer</span></div>
+    <label for="dHow">Så gör du (valfritt)</label><textarea id="dHow" rows="3" maxlength="1500"></textarea>
+    <label for="dLink">Länk till receptet (valfritt)</label><input id="dLink" maxlength="400" inputmode="url" placeholder="https://" autocomplete="off">
+    <p id="dErr" class="err" role="alert"></p>
+    <button class="primary" id="dSave">Lägg till maträtten</button>
+  </form>
+</dialog>
+
+<dialog id="dlgAsk" aria-labelledby="hA">
+  <h2 id="hA"></h2><p id="askText"></p>
+  <div class="row"><button class="primary" id="askYes"></button><button type="button" class="link" data-act="close">Avbryt</button></div>
+</dialog>
+
+<div id="toast" role="status" hidden><span></span><button data-act="undo">Ångra</button></div>
+
+<script src="config.js"></script>
+<script src="recipes.js"></script>
+<script src="logic.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
