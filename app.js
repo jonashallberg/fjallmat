@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const { CATS, canon, parseLine, parseList, amount, hint, rank, shopping, progress } = Logic;
+  const { CATS, canon, parseLine, parseList, amount, hint, rank, shopping, progress, parseQty, adjustTo, textOf } = Logic;
   const { COLS, ls, newId, room, openStore, shared } = Store;
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -130,7 +130,7 @@
   const MORE = 'Mer att köpa';
   function listRows(needed) {
     const rows = needed.filter(r => !r.brought).map(r => ({ ...r, act: 'tick', id: r.key,
-      sub: [r.partial ? 'en del är redan köpt, det här saknas' : andList(r.from), r.helped && 'resten tas med'].filter(Boolean).join(', ') }));
+      sub: [r.partial ? 'en del är redan köpt, det här saknas' : andList(r.from), r.helped && 'resten tas med', r.adj && (r.calc ? 'ändrad från ' + r.calc : 'ändrad mängd')].filter(Boolean).join(', ') }));
     for (const [id, e] of Object.entries(S.extras)) {
       const by = S.people[e.by]?.name;
       rows.push({ id, act: 'tickx', name: e.n, cat: MORE, text: amount(e.u, e.a), hint: hint(canon(e.n), e.u, e.a), done: !!e.done, extra: true,
@@ -141,7 +141,12 @@
   }
   function drawShop(menu, persons, prog, needed) {
     const rows = listRows(needed), left = rows.filter(r => !r.done), done = rows.filter(r => r.done);
-    const item = r => `<div class="item${r.done ? ' done' : ''}"><button class="tick" role="checkbox" aria-checked="${r.done}" data-act="${r.act}" data-id="${esc(r.id)}" data-f="${r.act + esc(r.id)}">${TICK}<span><span class="n">${esc(r.name)}</span>${r.done || !r.sub ? '' : `<span class="sub">${esc(big(r.sub))}</span>`}</span><span class="q">${esc(r.text)}${r.hint && !r.done ? `<small>${esc(r.hint)}</small>` : ''}</span></button>${r.extra ? `<button class="x" data-act="delx" data-id="${esc(r.id)}" data-f="x${esc(r.id)}" aria-label="Ta bort ${esc(r.name)}">×</button>` : r.done ? '' : `<button class="have" data-act="have" data-id="${esc(r.id)}" data-f="h${esc(r.id)}" aria-label="${esc(big(r.name))} finns redan, köp inte">Har redan</button>`}</div>`;
+    const item = r => {
+      const id = esc(r.id), name = esc(r.name), qty = `${esc(r.text || 'Mängd')}${r.hint && !r.done ? `<small>${esc(r.hint)}</small>` : ''}`;
+      return `<div class="item${r.done ? ' done' : ''}"><button class="tick" role="checkbox" aria-checked="${r.done}" data-act="${r.act}" data-id="${id}" data-f="${r.act + id}">${TICK}<span><span class="n">${name}</span>${(r.done && !r.zero) || !r.sub ? '' : `<span class="sub">${esc(big(r.sub))}</span>`}</span></button>
+        ${r.done && !r.zero ? `<span class="q">${esc(r.text)}</span>` : `<button class="q${r.text ? '' : ' noq'}" data-act="qty" data-id="${id}" data-f="q${id}" aria-label="Ändra mängden ${name}${r.text ? ', nu ' + esc(r.text) : ''}">${qty}</button>`}
+        ${r.extra ? `<button class="x" data-act="delx" data-id="${id}" data-f="x${id}" aria-label="Ta bort ${name}">×</button>` : r.done ? '' : `<button class="have" data-act="have" data-id="${id}" data-f="h${id}" aria-label="${esc(big(r.name))} finns redan, köp inte">Har redan</button>`}</div>`;
+    };
     let html = [MORE, ...CATS].map(c => {
       const g = rows.filter(r => r.cat === c), k = g.filter(r => !r.done).length;
       return g.length ? `<h3>${c}<span>${k ? k + ' kvar' : 'klart'}</span></h3>` + g.map(item).join('') : '';
@@ -265,6 +270,51 @@
     toast(`Du tar med ${x.n.toLowerCase()}. ${done}`.trim(), () => { del('brings', id); old.forEach(([k, e]) => put('extras', k, e)); });
   }
 
+  const findRow = key => shopping(current().menu, setting('persons'), S.items, S.brings).find(r => r.key === key);
+  // got: false betyder "inte avbockad". En ändrad mängd ligger kvar även när bocken tas bort.
+  const untick = key => S.items[key]?.adj ? put('items', key, { got: false, adj: S.items[key].adj, by: me || '', at: Date.now() }) : del('items', key);
+
+  // ---- Ändra mängden på en rad ----
+  let qtyOf = null;
+  const qtyRow = () => {
+    const e = S.extras[qtyOf];
+    return e ? { extra: e, name: e.n, text: amount(e.u, e.a) } : findRow(qtyOf);
+  };
+  function openQty(id) {
+    qtyOf = id;
+    const r = qtyRow();
+    if (!r) return;
+    const shown = r.zero ? '' : r.text;
+    $('hQ').textContent = big(r.name);
+    $('qInfo').textContent = r.extra ? '' : `Till ${andList(r.from)}.` + (r.adj ? (r.calc ? ` Uträknat: ${r.calc}.` : '') : r.text ? ` Uträknat: ${r.text}${r.hint ? ' (' + r.hint + ')' : ''}.` : '');
+    $('qVal').value = $('qVal').defaultValue = shown;
+    $('qErr').textContent = ''; $('qReset').hidden = !r.adj;
+    qtyPreview();
+    $('dlgQty').showModal(); $('qVal').focus(); $('qVal').select();
+  }
+  const readQty = r => parseQty($('qVal').value, r.name, r.zero || !r.text ? r.calc || '' : r.text);
+  function qtyPreview() {
+    const r = qtyRow(), q = r && $('qVal').value.trim() && readQty(r), one = q && Object.entries(q);
+    const h = one && one.length === 1 ? hint(canon(r.name), ...one[0]) : '';
+    $('qPrev').textContent = q ? `Det blir ${textOf(q)}${h ? ' (' + h + ')' : ''}.` : 'Skriv till exempel 2 kg, 500 g eller 10 st.';
+  }
+  function saveQty(want) {
+    const r = qtyRow(), id = qtyOf, now = { by: me || '', at: Date.now() };
+    $('dlgQty').close();
+    if (!r) return;
+    if (r.extra) {
+      const [u, a] = Object.entries(want)[0] || ['', null];
+      put('extras', id, { ...r.extra, u, a });
+      return;
+    }
+    // Tomt betyder tillbaka till det uträknade.
+    const old = S.items[id], adj = Object.keys(want).length ? adjustTo(r, want) : null;
+    if (adj) put('items', id, { ...old, got: old?.got || false, adj, ...now });
+    else if (old?.got) { const { adj: _, ...rest } = old; put('items', id, { ...rest, ...now }); }
+    else if (old) del('items', id);
+    toast(adj ? `${big(r.name)} är ändrad till ${textOf(want)} för alla.` : `${big(r.name)} följer uträkningen igen.`);
+  }
+
   function setMode(m) {
     mode = m;
     $('paneLib').hidden = m !== 'lib'; $('fDish').hidden = m !== 'own';
@@ -333,16 +383,20 @@
     edit: b => asMe(() => openDish(b.dataset.id)),
     remove: b => removeDish(b.dataset.id),
     tick(b) {
-      const key = b.dataset.id, r = shopping(current().menu, setting('persons'), S.items, S.brings).find(x => x.key === key);
+      const key = b.dataset.id, r = findRow(key);
       if (!r) return;
-      if (r.done) return del('items', key);
-      const it = { got: r.buy, for: Object.keys(r.per), by: me || '', at: Date.now() }, done = finished({ ...S.items, [key]: it }, S.brings);
+      if (r.zero) return openQty(key);
+      if (r.done) return untick(key);
+      const it = { got: r.buy, ...(r.adj && { adj: r.adj, gotAdj: r.adj }), for: Object.keys(r.per), by: me || '', at: Date.now() };
+      const done = finished({ ...S.items, [key]: it }, S.brings);
       put('items', key, it);
       if (done) toast(done);
     },
+    qty: b => openQty(b.dataset.id),
+    qreset() { saveQty({}); },
     tickx(b) { const e = S.extras[b.dataset.id]; if (e) put('extras', b.dataset.id, { ...e, done: !e.done }); },
     have(b) {
-      const r = shopping(current().menu, setting('persons'), S.items, S.brings).find(x => x.key === b.dataset.id);
+      const r = findRow(b.dataset.id);
       if (r) asMe(() => addBring({ n: r.name, a: null, u: '' }));
     },
     unbring(b) {
@@ -353,8 +407,8 @@
     },
     delx(b) { const id = b.dataset.id, e = S.extras[id]; if (!e) return; del('extras', id); toast(e.n + ' är borttagen.', () => put('extras', id, e)); },
     uncheck() {
-      const items = Object.entries(S.items), ex = Object.entries(S.extras).filter(([, e]) => e.done);
-      items.forEach(([k]) => del('items', k)); ex.forEach(([k, e]) => put('extras', k, { ...e, done: false }));
+      const items = Object.entries(S.items).filter(([, i]) => i.got), ex = Object.entries(S.extras).filter(([, e]) => e.done);
+      items.forEach(([k]) => untick(k)); ex.forEach(([k, e]) => put('extras', k, { ...e, done: false }));
       toast('Alla bockar är borta.', () => { items.forEach(([k, v]) => put('items', k, v)); ex.forEach(([k, e]) => put('extras', k, e)); });
     },
     copy: copyList,
@@ -383,6 +437,15 @@
     const id = old ? old[0] : newId();
     if (!old) { const p = { name, at: Date.now() }; S.people = { ...S.people, [id]: p }; put('people', id, p); }
     iAm(id);
+  });
+  $('qVal').addEventListener('input', () => { $('qErr').textContent = ''; qtyPreview(); });
+  $('fQty').addEventListener('submit', e => {
+    e.preventDefault();
+    const r = qtyRow(), v = $('qVal').value.trim();
+    if (!r || v === $('qVal').defaultValue) return $('dlgQty').close();
+    const q = v ? readQty(r) : {};
+    if (q) return saveQty(q);
+    $('qErr').textContent = /^0+([.,]0+)?\s*\S*$/.test(v) && !r.extra ? 'Behöver ni inte köpa den, tryck Har redan i listan i stället.' : 'Jag förstår inte mängden. Skriv till exempel 2 kg eller 10 st.';
   });
   $('fDish').addEventListener('submit', e => { e.preventDefault(); saveDish(); });
   $('dIng').addEventListener('input', preview);

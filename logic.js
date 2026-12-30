@@ -146,7 +146,8 @@
     if (all) return new Set(ids);
     if (!item?.got && !have) return new Set();
     const stock = { ...have }, first = Object.values(item?.for || {}).filter(id => row.per[id]), ok = new Set();
-    for (const [u, a] of Object.entries(item?.got || {})) stock[u] = (stock[u] || 0) + a;
+    // En ändrad mängd ska inte rubba vad det köpta räcker till: "2 påsar" i stället för 300 g täcker fortfarande 300 g.
+    if (item?.got) for (const [u, a] of [...Object.entries(item.got), ...Object.entries(item.gotAdj || {}).map(([u, a]) => [u, -a])]) stock[u] = (stock[u] || 0) + a;
     for (const id of new Set([...first, ...ids])) {
       const want = Object.entries(row.per[id]).filter(([u]) => u !== 'x');
       if (want.every(([u, a]) => (stock[u] || 0) >= a * .98)) { ok.add(id); want.forEach(([u, a]) => { stock[u] -= a; }); }
@@ -168,6 +169,33 @@
   const lacking = (need, a) => Object.fromEntries(Object.entries(need).filter(([u]) => u !== 'x')
     .map(([u, v]) => [u, v - (a?.[u] || 0), v]).filter(([, d, v]) => d > Math.max(1e-6, v * .02)).map(([u, d]) => [u, d]));
 
+  const textOf = m => Object.entries(m).filter(([u]) => u !== 'x').map(([u, a]) => amount(u, a)).join(' + ');
+
+  // Tolkar en mängd någon skriver vid en vara, "2 kg", "10 st" eller bara "2". Utan enhet gäller den som visas.
+  function parseQty(text, name, shown = '') {
+    const n = canon(name), unit = (shown.match(/(\S+)$/) || [])[1] || 'st', out = {};
+    for (const part of String(text).split('+')) {
+      let t = part.trim();
+      if (/^[-–]/.test(t)) return null;
+      if (/^[\d.,\s½¼¾⅓⅔/]+$/.test(t)) {
+        const v = number(t.replace(/(\d)\s(\d{3})$/, '$1$2'));
+        t += ' ' + (v >= 50 && unit === 'kg' ? 'g' : v >= 50 && ['dl', 'l'].includes(unit) ? 'ml' : unit);
+      }
+      const r = parseLine(t + ' ' + name);
+      if (!r || !r.a || canon(r.n) !== n) return null;
+      const [u, a] = toBase(n, r.a, r.u);
+      out[u] = (out[u] || 0) + a;
+    }
+    return out;
+  }
+  // Ny skillnad när raden ska visa want i stället för left. null betyder ingen ändring kvar.
+  function adjustTo(row, want) {
+    const adj = { ...row.adj };
+    for (const u of new Set([...Object.keys(want), ...Object.keys(row.left)])) adj[u] = (adj[u] || 0) + (want[u] || 0) - (row.left[u] || 0);
+    for (const u of Object.keys(adj)) if (Math.abs(adj[u]) < .001) delete adj[u];
+    return Object.keys(adj).length ? adj : null;
+  }
+
   // En rad per vara: { need, brought, done, partial, covered, text … }. Rader med brought behöver inte köpas.
   function shopping(menu, persons, items, brings = {}) {
     const rows = new Map(), home = pantry(brings);
@@ -183,15 +211,23 @@
       }
     }
     return [...rows.values()].map(r => {
-      const p = home[r.key], item = items[r.key], got = item?.got, onlyX = Object.keys(r.need).every(u => u === 'x');
-      const buy = lacking(r.need, p?.have), brought = !!p && (p.all || onlyX || !Object.keys(buy).length);
+      const p = home[r.key], item = items[r.key], got = item?.got || null, onlyX = Object.keys(r.need).every(u => u === 'x');
+      const raw = lacking(r.need, p?.have), brought = !!p && (p.all || onlyX || !Object.keys(raw).length);
+      // adj är skillnaden mellan det någon skrivit in och det uträknade. Den ligger kvar när menyn eller antalet ändras.
+      const adj = brought ? null : item?.adj || null, buy = adj ? {} : raw;
+      if (adj) for (const u of new Set([...Object.keys(raw), ...Object.keys(adj)])) {
+        const v = (raw[u] || 0) + (adj[u] || 0);
+        if (v > Math.max(.001, (raw[u] || 0) * .02)) buy[u] = v;
+      }
       // Avbockad räcker bara så länge det köpta täcker behovet. Växer menyn dyker mellanskillnaden upp igen.
-      const left = lacking(buy, got), done = !brought && !!got && !Object.keys(left).length;
+      const zero = !!adj && !Object.keys(buy).length, left = lacking(buy, got), done = !brought && (zero || !!got && !Object.keys(left).length);
       const parts = Object.entries(brought ? r.need : done ? buy : left).filter(([u]) => u !== 'x');
-      return { ...r, buy: onlyX ? { x: 0 } : buy, brought, done, from: menu.filter(d => r.per[d.id]).map(d => d.name),
+      const same = Object.fromEntries(Object.entries(got || {}).map(([u, a]) => [u, a - (item.gotAdj?.[u] || 0)]));
+      return { ...r, buy: onlyX && !adj ? { x: 0 } : buy, left, adj, zero, calc: adj ? textOf(lacking(raw, same)) : '',
+        brought, done, from: menu.filter(d => r.per[d.id]).map(d => d.name),
         covered: covered(r, item, p?.have, brought || done), helped: !brought && Object.keys(p?.have || {}).some(u => r.need[u]),
         partial: !!got && !done && !brought && parts.some(([u]) => got[u] > 0),
-        text: parts.map(([u, a]) => amount(u, a)).join(' + '), hint: parts.length === 1 ? hint(r.name, ...parts[0]) : '' };
+        text: zero ? '0' : textOf(Object.fromEntries(parts)), hint: parts.length === 1 ? hint(r.name, ...parts[0]) : '' };
     }).sort((a, b) => a.name.localeCompare(b.name, 'sv'));
   }
 
@@ -201,5 +237,5 @@
     return [d.id, { total: mine.length, have: mine.length - missing.length, missing }];
   }));
 
-  root.Logic = { CATS, category, canon, parseLine, parseList, toBase, amount, hint, keyOf, rank, shopping, progress };
+  root.Logic = { CATS, category, canon, parseLine, parseList, toBase, amount, hint, keyOf, rank, shopping, progress, parseQty, adjustTo, textOf };
 })(globalThis);
