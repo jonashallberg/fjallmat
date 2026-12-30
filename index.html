@@ -10,7 +10,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%238c1f14'/%3E%3Cpath d='M8 7l16 14M24 7L8 21M16 14v13' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body data-view="ratter">
 
@@ -149,12 +149,16 @@
 
 <dialog id="dlgQty" aria-labelledby="hQ">
   <form id="fQty" method="dialog">
-    <h2 id="hQ"></h2><p id="qInfo" class="help"></p>
+    <h2 id="hQ">Ändra varan</h2><p id="qInfo" class="help"></p>
+    <label for="qName">Vara</label>
+    <input id="qName" autocomplete="off" maxlength="60" enterkeyhint="done" aria-describedby="qNameHelp">
+    <p id="qNameHelp" class="help"></p>
     <label for="qVal">Mängd att köpa</label>
-    <div class="row"><input id="qVal" autocomplete="off" maxlength="30" enterkeyhint="done"><button class="primary">Spara</button></div>
+    <input id="qVal" autocomplete="off" maxlength="30" enterkeyhint="done">
     <p id="qPrev" class="help" aria-live="polite"></p>
     <p id="qErr" class="err" role="alert"></p>
-    <p class="more"><button type="button" class="link" id="qReset" data-act="qreset">Använd uträknad mängd</button><button type="button" class="link" data-act="close">Avbryt</button></p>
+    <div class="row"><button class="primary">Spara</button><button type="button" class="link" data-act="close">Avbryt</button></div>
+    <p class="more"><button type="button" class="link" id="qReset" data-act="qreset">Använd uträknad mängd</button><button type="button" class="link" id="qDrop" data-act="qdrop"></button></p>
   </form>
 </dialog>
 
@@ -165,10 +169,10 @@
 
 <div id="toast" role="status" hidden><span></span><button data-act="undo">Ångra</button></div>
 
-<script src="config.js?v=4"></script>
-<script src="recipes.js?v=4"></script>
-<script src="logic.js?v=4"></script>
-<script src="store.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="config.js?v=5"></script>
+<script src="recipes.js?v=5"></script>
+<script src="logic.js?v=5"></script>
+<script src="store.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

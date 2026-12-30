@@ -237,5 +237,18 @@
     return [d.id, { total: mine.length, have: mine.length - missing.length, missing }];
   }));
 
-  root.Logic = { CATS, category, canon, parseLine, parseList, toBase, amount, hint, keyOf, rank, shopping, progress, parseQty, adjustTo, textOf };
+  const addUp = (a, b) => { const out = { ...a }; for (const [u, v] of Object.entries(b || {})) out[u] = (out[u] || 0) + v; return out; };
+  // Två rader blir en när en vara byter namn till något som redan står på listan.
+  function mergeItems(a, b) {
+    const all = [a, b].filter(Boolean), out = { got: false };
+    for (const k of ['got', 'adj', 'gotAdj']) {
+      const m = all.map(i => i[k]).filter(Boolean).reduce(addUp, {});
+      if (Object.keys(m).length) out[k] = m;
+    }
+    const ids = [...new Set(all.flatMap(i => Object.values(i.for || {})))];
+    if (ids.length) out.for = ids;
+    return out.got || out.adj ? out : null;
+  }
+
+  root.Logic = { CATS, category, canon, parseLine, parseList, toBase, amount, hint, keyOf, rank, shopping, progress, parseQty, adjustTo, textOf, addUp, mergeItems };
 })(globalThis);

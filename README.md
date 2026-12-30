@@ -39,7 +39,7 @@ Det behövs två gratistjänster: **GitHub Pages** visar sidan och **Firebase Re
 - **Antal personer.** Ändras antalet räknas alla mängder om direkt, för alla.
 - **Samma vara slås ihop.** "2 gula lökar" i en rätt och "240 g gul lök" i en annan blir en rad.
 - **Bocka av.** Bocken syns hos alla. Behövs mer av en vara som redan är köpt dyker bara mellanskillnaden upp.
-- **Ändra en mängd.** Tryck på mängden i inköpslistan och skriv till exempel "2 kg" eller "10 st". Ändringen gäller för alla. Blir ni fler, eller kommer det en rätt till, räknas skillnaden ovanpå er ändring.
+- **Ändra en vara.** Tryck på mängden med pennan i inköpslistan. Skriv en ny mängd, till exempel "2 kg" eller "10 st", eller byt namn på varan. Ändringen gäller för alla. Ett nytt namn ändras också i recepten för rätterna på menyn. Blir ni fler, eller kommer det en rätt till, räknas skillnaden ovanpå en ändrad mängd.
 - **Färg på maträtterna.** Vit: inget finns än. Gul: en del finns. Grön: allt finns, klart att laga. Raden med rutor visar en ruta per vara.
 - **Tar med.** Det någon redan har hemma läggs under fliken **Tar med**, eller genom att trycka **Har redan** vid en vara på inköpslistan. Det dras av från listan och räknas som klart för rätten. Anger du en mängd dras bara den av, annars räknas det som att det räcker.
 - **Mer att köpa.** Toapapper, frukost och annat som inte hör till en rätt skrivs in direkt i inköpslistan.

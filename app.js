@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const { CATS, canon, parseLine, parseList, amount, hint, rank, shopping, progress, parseQty, adjustTo, textOf } = Logic;
+  const { CATS, canon, parseLine, parseList, amount, hint, rank, shopping, progress, parseQty, adjustTo, textOf, keyOf, addUp, mergeItems } = Logic;
   const { COLS, ls, newId, room, openStore, shared } = Store;
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -140,6 +140,7 @@
   }
 
   const TICK = '<span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5l4 4 7-9"/></svg></span>';
+  const PEN = '<svg class="pen" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5l.8-3.3 7.6-7.6a1.4 1.4 0 0 1 2 0l.5.5a1.4 1.4 0 0 1 0 2l-7.6 7.6z"/></svg>';
   const MORE = 'Mer att köpa';
   function listRows(needed) {
     const rows = needed.filter(r => !r.brought).map(r => ({ ...r, act: 'tick', id: r.key,
@@ -157,7 +158,7 @@
     const item = r => {
       const id = esc(r.id), name = esc(r.name), qty = `${esc(r.text || 'Mängd')}${r.hint && !r.done ? `<small>${esc(r.hint)}</small>` : ''}`;
       return `<div class="item${r.done ? ' done' : ''}"><button class="tick" role="checkbox" aria-checked="${r.done}" data-act="${r.act}" data-id="${id}" data-f="${r.act + id}">${TICK}<span><span class="n">${name}</span>${(r.done && !r.zero) || !r.sub ? '' : `<span class="sub">${esc(big(r.sub))}</span>`}</span></button>
-        ${r.done && !r.zero ? `<span class="q">${esc(r.text)}</span>` : `<button class="q${r.text ? '' : ' noq'}" data-act="qty" data-id="${id}" data-f="q${id}" aria-label="Ändra mängden ${name}${r.text ? ', nu ' + esc(r.text) : ''}">${qty}</button>`}
+        ${r.done && !r.zero ? `<span class="q">${esc(r.text)}</span>` : `<button class="q${r.text ? '' : ' noq'}" data-act="qty" data-id="${id}" data-f="q${id}" aria-label="Ändra ${name}${r.text ? ', nu ' + esc(r.text) : ''}"><span>${qty}</span>${PEN}</button>`}
         ${r.extra ? `<button class="x" data-act="delx" data-id="${id}" data-f="x${id}" aria-label="Ta bort ${name}">×</button>` : r.done ? '' : `<button class="have" data-act="have" data-id="${id}" data-f="h${id}" aria-label="${esc(big(r.name))} finns redan, köp inte">Har redan</button>`}</div>`;
     };
     let html = [MORE, ...CATS].map(c => {
@@ -297,45 +298,86 @@
   // got: false betyder "inte avbockad". En ändrad mängd ligger kvar även när bocken tas bort.
   const untick = key => S.items[key]?.adj ? put('items', key, { got: false, adj: S.items[key].adj, by: me || '', at: Date.now() }) : del('items', key);
 
-  // ---- Ändra mängden på en rad ----
+  // ---- Ändra en vara: namn och mängd ----
   let qtyOf = null;
   const qtyRow = () => {
     const e = S.extras[qtyOf];
     return e ? { extra: e, name: e.n, text: amount(e.u, e.a) } : findRow(qtyOf);
   };
+  const dishesOf = r => Object.keys(r.per).filter(id => S.dishes[id]);
+  const without = (d, name) => d.ingredients.filter(i => canon(i.n) !== name);
   function openQty(id) {
     qtyOf = id;
     const r = qtyRow();
     if (!r) return;
-    const shown = r.zero ? '' : r.text;
-    $('hQ').textContent = big(r.name);
+    const shown = r.zero ? '' : r.text, many = !r.extra && r.from.length > 1;
     $('qInfo').textContent = r.extra ? '' : `Till ${andList(r.from)}.` + (r.adj ? (r.calc ? ` Uträknat: ${r.calc}.` : '') : r.text ? ` Uträknat: ${r.text}${r.hint ? ' (' + r.hint + ')' : ''}.` : '');
+    $('qName').value = $('qName').defaultValue = big(r.name);
+    $('qNameHelp').textContent = r.extra ? '' : `Ett nytt namn ändras också i ${many ? 'recepten' : 'receptet'}.`;
     $('qVal').value = $('qVal').defaultValue = shown;
     $('qErr').textContent = ''; $('qReset').hidden = !r.adj;
+    $('qDrop').textContent = `Ta bort ur ${many ? 'recepten' : 'receptet'}`;
+    $('qDrop').hidden = !!r.extra || dishesOf(r).some(d => !without(S.dishes[d], r.name).length);  // en rätt behöver minst en ingrediens
     qtyPreview();
     $('dlgQty').showModal(); $('qVal').focus(); $('qVal').select();
   }
-  const readQty = r => parseQty($('qVal').value, r.name, r.zero || !r.text ? r.calc || '' : r.text);
+  // Nytt namn, eller null om namnet är detsamma som förut.
+  function newName(r) {
+    const v = $('qName').value.trim(), x = v !== $('qName').defaultValue && parseLine(v);
+    return x && canon(x.n) !== canon(r.name) ? x.n : null;
+  }
+  const readQty = r => parseQty($('qVal').value, newName(r) || r.name, r.zero || !r.text ? r.calc || '' : r.text);
   function qtyPreview() {
     const r = qtyRow(), q = r && $('qVal').value.trim() && readQty(r), one = q && Object.entries(q);
-    const h = one && one.length === 1 ? hint(canon(r.name), ...one[0]) : '';
+    const h = one && one.length === 1 ? hint(canon(newName(r) || r.name), ...one[0]) : '';
     $('qPrev').textContent = q ? `Det blir ${textOf(q)}${h ? ' (' + h + ')' : ''}.` : 'Skriv till exempel 2 kg, 500 g eller 10 st.';
   }
-  function saveQty(want) {
+  // want är mängden som ska köpas, {} är tillbaka till det uträknade och null är oförändrad mängd.
+  function saveQty(want, name = null) {
     const r = qtyRow(), id = qtyOf, now = { by: me || '', at: Date.now() };
     $('dlgQty').close();
     if (!r) return;
     if (r.extra) {
-      const [u, a] = Object.entries(want)[0] || ['', null];
-      put('extras', id, { ...r.extra, u, a });
+      const [u, a] = want ? Object.entries(want)[0] || ['', null] : [r.extra.u || '', r.extra.a ?? null];
+      put('extras', id, { ...r.extra, n: name || r.extra.n, u, a });
       return;
     }
-    // Tomt betyder tillbaka till det uträknade.
+    if (name) return renameItem(r, name, want);
     const old = S.items[id], adj = Object.keys(want).length ? adjustTo(r, want) : null;
     if (adj) put('items', id, { ...old, got: old?.got || false, adj, ...now });
     else if (old?.got) { const { adj: _, ...rest } = old; put('items', id, { ...rest, ...now }); }
     else if (old) del('items', id);
     toast(adj ? `${big(r.name)} är ändrad till ${textOf(want)} för alla.` : `${big(r.name)} följer uträkningen igen.`);
+  }
+
+  // Skriver nya ingredienser i rätterna och nytt läge för raderna i listan. Ger tillbaka en funktion som ångrar.
+  function changeRows(ingredients, items) {
+    const setIng = m => { for (const [id, ing] of Object.entries(m)) if (S.dishes[id]) put('dishes', id, { ...S.dishes[id], ingredients: ing }); };
+    const setItems = m => { for (const [k, v] of Object.entries(m)) if (v) put('items', k, v); else if (S.items[k]) del('items', k); };
+    const was = Object.fromEntries(Object.keys(ingredients).map(id => [id, S.dishes[id].ingredients])), had = Object.fromEntries(Object.keys(items).map(k => [k, S.items[k]]));
+    setIng(ingredients); setItems(items);
+    return () => { setIng(was); setItems(had); };
+  }
+  function renameItem(r, name, want) {
+    const key = keyOf(canon(name)), persons = setting('persons'), { menu } = current(), there = findRow(key);
+    const ingredients = Object.fromEntries(dishesOf(r).map(id => [id, S.dishes[id].ingredients.map(i => canon(i.n) === r.name ? { ...i, n: name } : i)]));
+    let item = mergeItems(want ? { ...S.items[r.key], adj: null } : S.items[r.key], S.items[key]);
+    if (want && Object.keys(want).length) {
+      // Finns varan redan på listan läggs mängderna ihop, annars blir det precis den mängd som skrevs in.
+      const next = shopping(menu.map(d => ingredients[d.id] ? { ...d, ingredients: ingredients[d.id] } : d), persons, { ...S.items, [r.key]: null, [key]: item }, S.brings).find(x => x.key === key);
+      const adj = next && !next.brought ? adjustTo(next, addUp(want, there && !there.brought && !there.done ? there.left : {})) : null;
+      const { adj: _, ...rest } = item || {};
+      item = adj || rest.got ? { got: false, ...rest, ...(adj && { adj }) } : null;
+    }
+    const undo = changeRows(ingredients, { [r.key]: null, [key]: item && { ...item, by: me || '', at: Date.now() } });
+    toast(`${big(r.name)} är utbytt mot ${canon(name)} i ${andList(r.from)}.`, undo);
+  }
+  function dropItem() {
+    const r = qtyRow();
+    $('dlgQty').close();
+    if (!r || r.extra) return;
+    const undo = changeRows(Object.fromEntries(dishesOf(r).map(id => [id, without(S.dishes[id], r.name)])), { [r.key]: null });
+    toast(`${big(r.name)} är borttagen ur ${andList(r.from)}.`, undo);
   }
 
   // ---- Välja vem som lagar ----
@@ -450,6 +492,7 @@
     },
     qty: b => openQty(b.dataset.id),
     qreset() { saveQty({}); },
+    qdrop: dropItem,
     tickx(b) { const e = S.extras[b.dataset.id]; if (e) put('extras', b.dataset.id, { ...e, done: !e.done }); },
     have(b) {
       const r = findRow(b.dataset.id);
@@ -491,13 +534,17 @@
     if (!name) return $('whoName').focus();
     iAm(personId(name));
   });
-  $('qVal').addEventListener('input', () => { $('qErr').textContent = ''; qtyPreview(); });
+  for (const k of ['qName', 'qVal']) $(k).addEventListener('input', () => { $('qErr').textContent = ''; qtyPreview(); });
   $('fQty').addEventListener('submit', e => {
     e.preventDefault();
-    const r = qtyRow(), v = $('qVal').value.trim();
-    if (!r || v === $('qVal').defaultValue) return $('dlgQty').close();
-    const q = v ? readQty(r) : {};
-    if (q) return saveQty(q);
+    const r = qtyRow(), v = $('qVal').value.trim(), typed = parseLine($('qName').value);
+    if (!r) return $('dlgQty').close();
+    const name = newName(r), same = v === $('qVal').defaultValue;
+    if (!typed) return void ($('qErr').textContent = 'Skriv vad varan heter.');
+    if (name && typed.a) return void ($('qErr').textContent = 'Skriv mängden i rutan under Mängd att köpa.');
+    if (same && !name) return $('dlgQty').close();
+    const q = same ? null : v ? readQty(r) : {};
+    if (q || same) return saveQty(q, name);
     $('qErr').textContent = /^0+([.,]0+)?\s*\S*$/.test(v) && !r.extra ? 'Behöver ni inte köpa den, tryck Har redan i listan i stället.' : 'Jag förstår inte mängden. Skriv till exempel 2 kg eller 10 st.';
   });
   $('fCook').addEventListener('submit', e => { e.preventDefault(); saveCooks(); });
