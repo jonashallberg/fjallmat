@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const { CATS, canon, parseLine, parseList, amount, hint, rank, shopping, progress, parseQty, adjustTo, textOf, keyOf, addUp, mergeItems, partsOf, eachPart, dayOf } = Logic;
+  const { CATS, canon, parseLine, parseList, amount, hint, rank, shopping, progress, parseQty, adjustTo, textOf, keyOf, addUp, mergeItems, partsOf, eachPart, dayOf, exact, waterText } = Logic;
   const { COLS, ls, newId, room, openStore, shared } = Store;
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -13,7 +13,7 @@
   const loaded = new Set(), open = new Set(), pending = {}, timers = {};
   const LIMITS = { persons: [1, 40, 8], dinners: [1, 21, 6] };
   let store = null, me = ls.get('fjallmat:jag'), view = ['lista', 'med'].includes(ls.get('fjallmat:vy')) ? ls.get('fjallmat:vy') : 'ratter';
-  let undo = null, afterWho = null, editing = null, dessertOf = null, formFor = '', mode = 'lib', askYes = null, toastTimer = 0, queued = false;
+  let undo = null, afterWho = null, dessertOf = null, inl = null, formFor = '', mode = 'lib', askYes = null, toastTimer = 0, queued = false;
 
   const setting = k => {
     const [lo, hi, def] = LIMITS[k], v = Math.round(pending[k] ?? S.settings[k]?.v);
@@ -67,7 +67,7 @@
     for (const k of ['persons', 'dinners']) if (document.activeElement !== $(k)) $(k).value = setting(k);
     $('who').textContent = myName() ? 'Du är ' + myName() : 'Vem är du?';
     $('wipe').hidden = !S.settings.demo;
-    drawDishes(all, n, persons, prog, needed);
+    if (!inl || !$('inl')) drawDishes(all, n, persons, prog, needed);  // rita inte om under den som skriver
     drawShop(menu, persons, prog, needed);
     drawMed(needed);
     document.body.dataset.view = view;
@@ -92,6 +92,7 @@
   const HAT = '<svg class="hat" viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 16.5h9M5.5 13.5v-3.2a3.4 3.4 0 1 1 .9-6.6 4 4 0 0 1 7.2 0 3.4 3.4 0 1 1 .9 6.6v3.2z"/></svg>';
   const cookIds = d => Object.values(d.cooks || {});
   const namesOf = ids => ids.filter(v => S.people[v]).map(v => S.people[v].name).sort((a, b) => a.localeCompare(b, 'sv'));
+  const PEN = '<svg class="pen" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5l.8-3.3 7.6-7.6a1.4 1.4 0 0 1 2 0l.5.5a1.4 1.4 0 0 1 0 2l-7.6 7.6z"/></svg>';
   const CAL = '<svg class="hat" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14v11.5H3zM3 9h14M7 3v4M13 3v4"/></svg>';
   const BOWL = '<svg class="hat" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14a7 7 0 0 1-5 6.2v.8H8v-.8A7 7 0 0 1 3 10zM5.5 10a4.5 4.5 0 0 1 9 0M10 5.5V3.5"/></svg>';
   const dayText = v => { const [y, m, d] = v.split('-'); return new Date(y, m - 1, d).toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long' }); };
@@ -106,24 +107,39 @@
   function dishRow(d, out, persons, g, needed) {
     const state = !g?.total ? '' : g.have === g.total ? ' ready' : g.have ? ' some' : ' none';
     const has = new Set(needed.filter(r => r.covered.has(d.id)).map(r => r.name));
-    const line = (name, qty, ok) => `<li${ok ? ' class="got"' : ''}><span>${ok ? CHECK : ''}${esc(big(name))}${ok ? '<span class="vh">, finns</span>' : ''}</span><span>${esc(qty)}</span></li>`;
     const mine = me && d.voters.includes(me), isOpen = open.has(d.id);
     const names = d.voters.filter(v => S.people[v]).map(v => [v, S.people[v].name]).sort((a, b) => a[1].localeCompare(b[1], 'sv'));
     const meta = [d.tag, d.time ? 'cirka ' + d.time + ' min' : '', S.people[d.by] ? 'förslag av ' + S.people[d.by].name : ''].filter(Boolean).join(', ');
+    // Allt i det öppna receptet går att trycka på och ändra där det står. p är 0 för rätten och 1 för efterrätten.
+    const ed = (p, k, label, html, cls = '', i = '') => `<button class="ed ${cls}" data-act="inl" data-id="${esc(d.id)}" data-p="${p}" data-k="${k}" data-i="${i}" data-f="i${esc([d.id, p, k, i].join('~'))}" aria-label="${esc(label)}">${html}</button>`;
+    const on = (p, k, i = '') => inl && inl.id === d.id && inl.p === p && inl.k === k && inl.i === String(i);
+    const box = (p, k, label, max, i = '', extra = '') => `<input id="inl" data-f="i${esc([d.id, p, k, i].join('~'))}" value="${esc(inl.start)}" maxlength="${max}" aria-label="${esc(label)}" autocomplete="off" enterkeyhint="done" ${extra}>`;
+    const area = (p, k, label, max, rows) => `<textarea id="inl" data-f="i${esc([d.id, p, k, ''].join('~'))}" rows="${rows}" maxlength="${max}" aria-label="${label}">${esc(inl.start)}</textarea><button class="primary ok" data-act="inlok">Klar</button>`;
+    const title = p => { const x = p ? d.dessert : d; return !isOpen ? esc(x.name) : on(p, 'name') ? box(p, 'name', 'Namn', 70) : ed(p, 'name', `${x.name}, ändra namnet`, esc(x.name)); };
+    const about = !isOpen ? (d.about ? `<p class="about">${esc(d.about)}</p>` : '') : on(0, 'about') ? `<div class="about">${area(0, 'about', 'Kort beskrivning', 200, 2)}</div>` : d.about ? `<p class="about">${ed(0, 'about', d.about + ', ändra beskrivningen', esc(d.about))}</p>` : '';
     const recipe = p => {
-      const f = persons / (p.servings || 4), link = /^https?:\/\//i.test(p.link || '') ? p.link : '';
-      return `<ul>${(p.ingredients || []).map(i => line(i.n, amount(i.u, i.a && i.a * f, false), has.has(canon(i.n)))).join('')}</ul>${p.how ? `<p>${esc(p.how)}</p>` : ''}${link ? `<p><a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Öppna originalreceptet</a></p>` : ''}`;
+      const x = p ? d.dessert : d, f = persons / (x.servings || 4), link = /^https?:\/\//i.test(x.link || '') ? x.link : '', how = waterText(x.how, f);
+      const rows = (x.ingredients || []).map((g, i) => {
+        const qty = exact(g.u, g.a && g.a * f), ok = has.has(canon(g.n));
+        if (on(p, 'ing', i)) return `<li class="editing">${box(p, 'ing', 'Mängd och ingrediens', 90, i)}<button class="x" data-act="ingdel" aria-label="Ta bort ${esc(g.n)}">×</button></li>`;
+        return `<li${ok ? ' class="got"' : ''}>${ed(p, 'ing', `${big(g.n)}${qty ? ', ' + qty : ''}${ok ? ', finns' : ''}. Ändra`, `<span>${ok ? CHECK : ''}${esc(big(g.n))}</span><span class="qv">${esc(qty)}</span>`, 'line', i)}</li>`;
+      }).join('') + (on(p, 'add') ? `<li class="editing">${box(p, 'add', 'Ny ingrediens', 90, '', 'placeholder="200 g ruccola"')}</li>` : '');
+      const add = [!on(p, 'add') && ['add', 'Lägg till ingrediens'], !p && !d.about && !on(0, 'about') && ['about', 'Lägg till beskrivning'], !x.how && !on(p, 'how') && ['how', 'Skriv hur man gör'], !link && !on(p, 'link') && ['link', 'Lägg till länk']].filter(Boolean);
+      return `<p class="meta serv">Mängder för ${plural(persons, 'person', 'personer')}. Receptet är skrivet för ${on(p, 'serv') ? box(p, 'serv', 'Antal personer i receptet', 2, '', 'class="num" inputmode="numeric"') + ' personer' : ed(p, 'serv', `Receptet är skrivet för ${plural(x.servings || 4, 'person', 'personer')}, ändra`, plural(x.servings || 4, 'person', 'personer'), 'dot')}.</p><ul>${rows}</ul>
+        ${on(p, 'how') ? area(p, 'how', 'Så gör du', 1500, Math.min(12, 3 + Math.round(how.length / 60))) : how ? `<p>${ed(p, 'how', how + ' Ändra texten', esc(how), 'text')}</p>` : ''}
+        ${on(p, 'link') ? box(p, 'link', 'Länk till receptet', 400, '', 'inputmode="url" placeholder="https://"') : link ? `<p><a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Öppna originalreceptet</a> ${ed(p, 'link', 'Ändra länken', 'Ändra länken', 'dot')}</p>` : ''}
+        <p class="more">${add.map(([k, t]) => ed(p, k, t, t, 'link')).join('')}${p ? `<button class="link" data-act="undessert" data-id="${esc(d.id)}">Ta bort efterrätten</button>` : ''}</p>`;
     };
     return `<li class="dish${out ? ' out' : ''}${state}" data-id="${esc(d.id)}">
       <button class="vote" data-act="vote" data-id="${esc(d.id)}" data-f="v${esc(d.id)}" aria-pressed="${!!mine}" aria-label="Rösta på ${esc(d.name)}, ${plural(d.voters.length, 'röst', 'röster')} nu"><b>${d.voters.length}</b>${mine ? 'din röst' : d.voters.length === 1 ? 'röst' : 'röster'}</button>
-      <div>${dayRow(d)}<h3>${esc(d.name)}</h3>${meta ? `<p class="meta">${esc(big(meta))}</p>` : ''}
-      ${d.about ? `<p class="about">${esc(d.about)}</p>` : ''}
+      <div>${dayRow(d)}<h3>${title(0)}</h3>${meta ? `<p class="meta">${esc(big(meta))}</p>` : ''}
+      ${about}
       ${planRow(d, out)}
-      ${d.dessert ? `<button class="cook" data-act="dessert" data-id="${esc(d.id)}" data-f="s${esc(d.id)}" aria-label="Efterrätt: ${esc(d.dessert.name)}. Ändra">${BOWL}<span>Efterrätt: <b>${esc(d.dessert.name)}</b></span></button>` : ''}
+      ${d.dessert ? `<button class="cook" data-act="dessert" data-id="${esc(d.id)}" data-f="s${esc(d.id)}" aria-label="Efterrätt: ${esc(d.dessert.name)}. Visa och ändra">${BOWL}<span>Efterrätt: <b>${esc(d.dessert.name)}</b></span></button>` : ''}
       ${names.length ? `<ul class="chips" aria-label="Har röstat">${names.map(([v, nm]) => `<li${v === me ? ' class="me"' : ''}>${esc(nm)}</li>`).join('')}</ul>` : ''}
       ${progressRow(g)}
-      <p class="more"><button class="link" data-act="open" data-id="${esc(d.id)}" data-f="o${esc(d.id)}" aria-expanded="${isOpen}">${isOpen ? 'Dölj' : 'Visa'} ${d.dessert ? 'recepten' : 'receptet'}</button><button class="link" data-act="edit" data-id="${esc(d.id)}" data-f="e${esc(d.id)}">Ändra</button><button class="link" data-act="remove" data-id="${esc(d.id)}" data-f="r${esc(d.id)}">Ta bort</button>${d.dessert ? '' : `<button class="link" data-act="dessert" data-id="${esc(d.id)}" data-f="s${esc(d.id)}">Lägg till efterrätt</button>`}</p>
-      ${isOpen ? `<div class="info"><p class="meta">Mängder för ${plural(persons, 'person', 'personer')}</p>${recipe(d)}${d.dessert ? `<h4>${esc(d.dessert.name)}</h4>${recipe(d.dessert)}` : ''}</div>` : ''}
+      <p class="more"><button class="link" data-act="open" data-id="${esc(d.id)}" data-f="o${esc(d.id)}" aria-expanded="${isOpen}">${isOpen ? 'Dölj receptet' : 'Visa och ändra'}</button><button class="link" data-act="remove" data-id="${esc(d.id)}" data-f="r${esc(d.id)}">Ta bort</button>${d.dessert ? '' : `<button class="link" data-act="dessert" data-id="${esc(d.id)}" data-f="s${esc(d.id)}">Lägg till efterrätt</button>`}</p>
+      ${isOpen ? `<div class="info"><p class="tip">${PEN}Tryck på det du vill ändra.</p>${recipe(0)}${d.dessert ? `<h4>${title(1)}</h4>${recipe(1)}` : ''}</div>` : ''}
       </div></li>`;
   }
 
@@ -144,14 +160,14 @@
     const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
     const before = new Map([...el.children].filter(li => li.dataset.id).map(li => [li.dataset.id, li.getBoundingClientRect().top]));
     fill(el, rows.join(''));
-    if (!calm) for (const li of el.children) {  // låt rätten glida till sin nya plats när rösterna ändras
+    const moved = [...before.keys()].filter(id => all.some(d => d.id === id)).join() !== all.filter(d => before.has(d.id)).map(d => d.id).join();
+    if (!calm && moved) for (const li of el.children) {  // låt rätten glida till sin nya plats när ordningen ändras
       const dy = before.get(li.dataset.id) - li.getBoundingClientRect().top;
       if (Math.abs(dy) > 2 && Math.abs(dy) < 1500) li.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.7,.2,1)' });
     }
   }
 
   const TICK = '<span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5l4 4 7-9"/></svg></span>';
-  const PEN = '<svg class="pen" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5l.8-3.3 7.6-7.6a1.4 1.4 0 0 1 2 0l.5.5a1.4 1.4 0 0 1 0 2l-7.6 7.6z"/></svg>';
   const MORE = 'Mer att köpa';
   function listRows(needed) {
     const rows = needed.filter(r => !r.brought).map(r => ({ ...r, act: 'tick', id: r.key,
@@ -390,6 +406,71 @@
     toast(`${big(r.name)} är borttagen ur ${andList(r.from)}.`, undo);
   }
 
+  // ---- Ändra direkt i receptet ----
+  // inl är fältet någon skriver i: rätt, del (0 rätten, 1 efterrätten), sort, rad, texten från början och skalan när det öppnades.
+  function startInl(b, e) {
+    if (inl) endInl(true);
+    const { id, k, i = '' } = b.dataset, p = +b.dataset.p, d = S.dishes[id], x = p ? d?.dessert : d;
+    if (!x) return;
+    const f = setting('persons') / (x.servings || 4), g = k === 'ing' ? x.ingredients[i] : null, qty = g ? exact(g.u, g.a && g.a * f) : '';
+    if (k === 'ing' && !g) return;
+    const start = { name: x.name, about: x.about, serv: String(x.servings || 4), how: waterText(x.how, f), link: x.link, ing: g && [qty, g.n].filter(Boolean).join(' ') }[k] || '';
+    inl = { id, p, k, i: String(i), f, g, start };
+    draw();
+    const el = $('inl');
+    if (!el) { inl = null; return; }
+    el.focus();
+    // Tryck på mängden markerar siffran, tryck på namnet markerar namnet.
+    if (k === 'ing') { const n = (qty.match(/^[\d\s.,]*\d/) || [''])[0].length; n && e?.target.closest('.qv') ? el.setSelectionRange(0, n) : el.setSelectionRange(qty ? qty.length + 1 : 0, start.length); }
+    else if (k === 'serv') el.select();
+    else el.setSelectionRange(start.length, start.length);
+  }
+  function endInl(save) {
+    const x = inl, el = $('inl');
+    if (!x) return;
+    inl = null;
+    const v = el ? el.value.trim() : '';
+    if (save && el && v !== x.start.trim()) applyInl(x, v);
+    draw();
+  }
+  function setPart(x, patch) {
+    const d = S.dishes[x.id];
+    if (d && (!x.p || d.dessert)) put('dishes', x.id, x.p ? { ...d, dessert: { ...d.dessert, ...patch } } : { ...d, ...patch });
+  }
+  const listOf = x => [...((x.p ? S.dishes[x.id]?.dessert : S.dishes[x.id])?.ingredients || [])];
+  // Raden kan ha flyttats av någon annan under tiden, så den söks upp på nytt.
+  function rowOf(x, list) {
+    const same = g => g && g.n === x.g.n && g.a === x.g.a && g.u === x.g.u, i = same(list[x.i]) ? +x.i : list.findIndex(same);
+    if (i < 0) toast('Någon annan ändrade raden samtidigt. Försök igen.');
+    return i;
+  }
+  function dropIng(x) {
+    const list = listOf(x), i = rowOf(x, list);
+    if (i < 0) return;
+    if (list.length < 2) return toast('En rätt behöver minst en ingrediens.');
+    const [g] = list.splice(i, 1);
+    setPart(x, { ingredients: list });
+    toast(`${big(g.n)} är borttagen ur receptet.`, () => { const now = listOf(x); if (now.length) { now.splice(i, 0, g); setPart(x, { ingredients: now }); } });
+  }
+  function applyInl(x, v) {
+    const flat = v.replace(/\s+/g, ' '), store = r => ({ n: r.n, u: r.u, a: r.a === null ? null : +(r.a / x.f).toFixed(6) });
+    if (x.k === 'name') return flat ? setPart(x, { name: flat }) : toast('Rätten behöver ett namn.');
+    if (x.k === 'about') return setPart(x, { about: flat });
+    if (x.k === 'how') return setPart(x, { how: waterText(v, 1 / x.f, true) });
+    if (x.k === 'serv') { const n = parseInt(v, 10); return n >= 1 && n <= 40 ? setPart(x, { servings: n }) : toast('Ange 1 till 40 personer.'); }
+    if (x.k === 'link') {
+      const link = !v || /^https?:\/\//i.test(v) ? v : 'https://' + v;
+      return !link || /^https?:\/\/[^\s.]+\.\S+$/i.test(link) ? setPart(x, { link }) : toast('Det ser inte ut som en länk. Den ska börja med https://');
+    }
+    const list = listOf(x), r = parseLine(v);
+    if (x.k === 'add') { if (r) setPart(x, { ingredients: [...list, store(r)].slice(0, 60) }); return; }
+    if (!v) return dropIng(x);
+    const i = r ? rowOf(x, list) : -1, was = parseLine(x.start);
+    if (i < 0) return;
+    list[i] = was && was.a === r.a && was.u === r.u ? { ...x.g, n: r.n } : store(r);  // bara namnet ändrat: rör inte mängden
+    setPart(x, { ingredients: list });
+  }
+
   // ---- Välja dag och kock ----
   let cook = null;  // { id, was, sel }: rätten, de som var valda när rutan öppnades och de som är valda nu
   function openCook(id) {
@@ -441,23 +522,19 @@
     for (const b of $('dishTabs').children) b.setAttribute('aria-pressed', b.dataset.v === m);
     if (m === 'lib') drawLib(); else preview();
   }
-  function openDish(id, dessert) {
-    const dish = id && S.dishes[id], d = dessert ? dish?.dessert : dish, key = (dessert ? 's' : 'd') + (id || '');
-    if (dessert && !dish) return;
-    if (d || formFor !== key) $('fDish').reset();  // ett påbörjat förslag ligger kvar om man råkar stänga
-    formFor = key; editing = !dessert && d ? id : null; dessertOf = dessert ? id : null;
-    if (d) {
-      $('dName').value = d.name; $('dAbout').value = d.about || ''; $('dServ').value = d.servings || 4; $('dHow').value = d.how || ''; $('dLink').value = d.link || '';
-      $('dIng').value = (d.ingredients || []).map(i => i.a ? `${String(i.a).replace('.', ',')} ${i.u} ${i.n}` : i.n).join('\n');
-    }
-    $('hD').textContent = dessert ? 'Efterrätt till ' + dish.name : d ? 'Ändra maträtten' : 'Lägg till maträtt';
-    $('dNameLabel').textContent = dessert ? 'Efterrätt' : 'Maträtt';
-    $('dName').placeholder = dessert ? 'Blåbärspaj' : 'Älgfärsbiffar med gräddsås';
-    $('dIng').placeholder = dessert ? '400 g frysta blåbär\n2 dl vetemjöl\n100 g smör' : '600 g älgfärs\n2 gula lökar\n3 dl vispgrädde\nsalt';
-    $('dSave').textContent = d ? 'Spara ändringen' : dessert ? 'Lägg till efterrätten' : 'Lägg till maträtten';
-    $('aboutBox').hidden = !!dessert; $('dDrop').hidden = !(dessert && d);
-    $('dishTabs').hidden = !!d; $('dErr').textContent = ''; $('libSearch').value = '';
-    setMode(d ? 'own' : dessert ? 'lib' : mode);
+  // Utan id: ny maträtt. Med id: ny efterrätt till den rätten. Det som redan finns ändras direkt i receptet.
+  function openDish(id = null) {
+    const dish = id && S.dishes[id], key = id || 'ny';
+    if (id && !dish) return;
+    if (formFor !== key) $('fDish').reset();  // ett påbörjat förslag ligger kvar om man råkar stänga
+    formFor = key; dessertOf = id;
+    $('hD').textContent = id ? 'Efterrätt till ' + dish.name : 'Lägg till maträtt';
+    $('dNameLabel').textContent = id ? 'Efterrätt' : 'Maträtt';
+    $('dName').placeholder = id ? 'Blåbärspaj' : 'Älgfärsbiffar med gräddsås';
+    $('dIng').placeholder = id ? '400 g frysta blåbär\n2 dl vetemjöl\n100 g smör' : '600 g älgfärs\n2 gula lökar\n3 dl vispgrädde\nsalt';
+    $('dSave').textContent = id ? 'Lägg till efterrätten' : 'Lägg till maträtten';
+    $('aboutBox').hidden = !!id; $('dErr').textContent = ''; $('libSearch').value = '';
+    setMode(id ? 'lib' : mode);
     $('dlgDish').showModal();
   }
   function setDessert(id, dessert) {
@@ -466,7 +543,6 @@
     const old = d.dessert, { menu } = current();
     put('dishes', id, { ...d, dessert });
     if (!dessert) toast(`${old.name} är borttagen som efterrätt till ${d.name}.`, () => S.dishes[id] && put('dishes', id, { ...S.dishes[id], dessert: old }));
-    else if (old) toast(dessert.name + ' är ändrad.');
     else toast(`${dessert.name} är efterrätt till ${d.name}. ${menu.some(x => x.id === id) ? 'Ingredienserna finns på inköpslistan.' : 'Ingredienserna kommer med på inköpslistan när rätten är på menyn.'}`);
   }
   function preview() {
@@ -484,11 +560,8 @@
     if (dessertOf) {
       const { about: _, ...dessert } = d;
       setDessert(dessertOf, dessert);
-    } else if (editing) {
-      put('dishes', editing, { ...S.dishes[editing], ...d });
-      toast(name + ' är ändrad.');
     } else addDish(d);
-    $('dlgDish').close(); $('fDish').reset(); editing = null; formFor = ''; preview();
+    $('dlgDish').close(); $('fDish').reset(); formFor = ''; preview();
   }
 
   const copy = (text, ok) => {
@@ -519,13 +592,20 @@
       if (!dessertOf) return addDish(d);
       $('dlgDish').close(); setDessert(dessertOf, d);
     },
-    dessert: b => asMe(() => openDish(b.dataset.id, true)),
-    ddrop() { $('dlgDish').close(); setDessert(dessertOf, null); },
+    dessert(b) {
+      const id = b.dataset.id;
+      if (!S.dishes[id]?.dessert) return asMe(() => openDish(id));
+      open.add(id); draw();
+      [...$('dishes').children].find(li => li.dataset.id === id)?.querySelector('h4')?.scrollIntoView({ block: 'center' });
+    },
+    undessert: b => setDessert(b.dataset.id, null),
+    inl: startInl,
+    inlok: () => endInl(true),
+    ingdel() { const x = inl; inl = null; if (x) dropIng(x); draw(); },
     freeday(b) { $('cDay').value = b.dataset.v; drawCooks(); },
     noday() { $('cDay').value = ''; drawCooks(); },
     vote: b => asMe(() => { const id = b.dataset.id, k = id + '_' + me; S.votes[k] ? del('votes', k) : castVote(id); }),
     open(b) { const id = b.dataset.id; open.has(id) ? open.delete(id) : open.add(id); draw(); },
-    edit: b => asMe(() => openDish(b.dataset.id)),
     remove: b => removeDish(b.dataset.id),
     cook: b => openCook(b.dataset.id),
     cookp(b) { const { sel } = cook, id = b.dataset.id; sel.has(id) ? sel.delete(id) : sel.add(id); drawCooks(); },
@@ -572,8 +652,31 @@
 
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-act]');
-    if (b && (store || ['create', 'view', 'close'].includes(b.dataset.act))) ACT[b.dataset.act](b);
+    if (b && (store || ['create', 'view', 'close'].includes(b.dataset.act))) ACT[b.dataset.act](b, e);
     else if (e.target.nodeName === 'DIALOG') e.target.close();
+  });
+  // Trycker man någon annanstans sparas fältet, men först när det trycket har hunnit göra sitt.
+  let down = false, leaving = null;
+  const leave = () => { const x = leaving; leaving = null; if (x && x === inl) endInl(true); };
+  document.addEventListener('pointerdown', () => { down = true; }, true);
+  for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => setTimeout(() => { down = false; leave(); }), true);
+  $('dishes').addEventListener('focusout', e => { if (inl && e.target.id === 'inl') { leaving = inl; if (!down) setTimeout(leave); } });
+  $('dishes').addEventListener('keydown', e => {
+    if (e.target.id !== 'inl' || e.isComposing) return;
+    if (e.key === 'Escape') { e.preventDefault(); endInl(false); }
+    if (e.key !== 'Enter' || (inl.k === 'how' && !e.metaKey && !e.ctrlKey)) return;
+    e.preventDefault();
+    const { id, p, k } = inl, more = k === 'add' && e.target.value.trim();
+    endInl(true);
+    if (more) startInl({ dataset: { id, p, k } });
+  });
+  $('dishes').addEventListener('paste', e => {  // flera rader ur ett recept blir flera ingredienser
+    const text = e.clipboardData?.getData('text') || '';
+    if (inl?.k !== 'add' || e.target.id !== 'inl' || !/\S\s*\n\s*\S/.test(text)) return;
+    e.preventDefault();
+    const x = inl; inl = null;
+    setPart(x, { ingredients: [...listOf(x), ...parseList(text).map(r => ({ ...r, a: r.a === null ? null : +(r.a / x.f).toFixed(6) }))].slice(0, 60) });
+    draw();
   });
   $('askYes').addEventListener('click', () => { $('dlgAsk').close(); askYes?.(); });
   $('dlgWho').addEventListener('close', () => setTimeout(() => { if (!$('dlgWho').open) afterWho = null; }));
@@ -662,6 +765,6 @@
   };
   const fields = ['dName', 'dIng', 'dServ', 'dHow', 'dLink', 'extraText', 'bringText'];
   const hot = window.claude?.hot;
-  hot?.snapshot?.(() => ({ own: $('dlgDish').open && mode === 'own' && !editing, f: editing ? {} : Object.fromEntries(fields.map(k => [k, $(k).value])) }));
+  hot?.snapshot?.(() => ({ own: $('dlgDish').open && mode === 'own' && !dessertOf, f: Object.fromEntries(fields.map(k => [k, $(k).value])) }));
   hot?.ready ? hot.ready(start) : start(hot?.data);
 })();

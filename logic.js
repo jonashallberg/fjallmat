@@ -172,6 +172,15 @@
   const lacking = (need, a) => Object.fromEntries(Object.entries(need).filter(([u]) => u !== 'x')
     .map(([u, v]) => [u, v - (a?.[u] || 0), v]).filter(([, d, v]) => d > Math.max(1e-6, v * .02)).map(([u, d]) => [u, d]));
 
+  // Mängden i ett recept. Till skillnad från inköpslistan visas hela gram som de är.
+  const exact = (u, a) => u === 'g' && a >= 1 && Math.abs(a - Math.round(a)) < .01 ? sv(Math.round(a)) + ' g' : amount(u, a, false);
+  // Vattnet står i texten och inte bland ingredienserna, så det räknas om där: "380 g ljummet vatten".
+  const WATER = /(\d{1,3}(?:[ \u00a0]\d{3})+|\d+(?:[.,]\d+)?)\s*(g|ml|dl|l|liter)(?=\s(?:\p{L}+\s)?vatten)/giu;
+  const waterText = (text, f, store = false) => String(text || '').replace(WATER, (_, n, u) => {
+    const v = parseFloat(n.replace(/[ \u00a0]/g, '').replace(',', '.')) * f, step = { g: 10, ml: 10, dl: .5 }[u.toLowerCase()] || .1;
+    return (store ? String(+v.toFixed(3)).replace('.', ',') : sv(Math.max(step, Math.round(v / step) * step), 1)) + ' ' + u;
+  });
+
   // En maträtt kan ha en efterrätt. Den hör ihop med rätten men har egna ingredienser och ett eget antal portioner.
   const partsOf = d => [d, d.dessert].filter(Boolean);
   const eachPart = (d, fn) => ({ ingredients: fn(d.ingredients || []), ...(d.dessert && { dessert: { ...d.dessert, ingredients: fn(d.dessert.ingredients || []) } }) });
@@ -257,5 +266,5 @@
     return out.got || out.adj ? out : null;
   }
 
-  root.Logic = { CATS, category, canon, parseLine, parseList, toBase, amount, hint, keyOf, rank, shopping, progress, parseQty, adjustTo, textOf, addUp, mergeItems, partsOf, eachPart, dayOf };
+  root.Logic = { CATS, category, canon, parseLine, parseList, toBase, amount, hint, keyOf, rank, shopping, progress, parseQty, adjustTo, textOf, addUp, mergeItems, partsOf, eachPart, dayOf, exact, waterText };
 })(globalThis);
