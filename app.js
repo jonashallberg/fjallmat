@@ -74,6 +74,7 @@
     $('nR').textContent = all.length || '';
     if ($('dlgDish').open && mode === 'lib') drawLib();
     if ($('dlgWho').open) drawPeople();
+    if ($('dlgCook').open) drawCooks();
   }
 
   const CHECK = '<svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5l4 4 7-9"/></svg>';
@@ -83,6 +84,16 @@
     const left = g.total - g.have;
     const text = left ? `${g.have} av ${plural(g.total, 'vara', 'varor')} finns` : 'Allt finns, klart att laga';
     return `<div class="prog"><span class="cells" aria-hidden="true">${'<i class="on"></i>'.repeat(g.have)}${'<i></i>'.repeat(left)}</span><span class="ptext">${left ? '' : CHECK}${text}</span>${g.have && left && left < 4 ? `<span class="pleft">Kvar: ${esc(andList(g.missing))}</span>` : ''}</div>`;
+  }
+
+  const HAT = '<svg class="hat" viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 16.5h9M5.5 13.5v-3.2a3.4 3.4 0 1 1 .9-6.6 4 4 0 0 1 7.2 0 3.4 3.4 0 1 1 .9 6.6v3.2z"/></svg>';
+  const cookIds = d => Object.values(d.cooks || {});
+  const namesOf = ids => ids.filter(v => S.people[v]).map(v => S.people[v].name).sort((a, b) => a.localeCompare(b, 'sv'));
+  // Rätter på menyn säger till när kock saknas. De andra får en lugnare knapp.
+  function cookRow(d, out) {
+    const names = namesOf(cookIds(d)), id = esc(d.id);
+    const text = names.length ? `Lagas av <b>${esc(andList(names))}</b>` : out ? '<u>Välj kock</u>' : '<b>Ingen kock än</b> <u>Välj</u>';
+    return `<button class="cook${names.length || out ? '' : ' nocook'}" data-act="cook" data-id="${id}" data-f="c${id}" aria-label="${names.length ? `Lagas av ${esc(andList(names))}. Ändra vem som lagar ${esc(d.name)}` : `${out ? '' : 'Ingen kock än. '}Välj vem som lagar ${esc(d.name)}`}">${HAT}<span>${text}</span></button>`;
   }
 
   function dishRow(d, out, persons, g, needed) {
@@ -96,6 +107,8 @@
     return `<li class="dish${out ? ' out' : ''}${state}" data-id="${esc(d.id)}">
       <button class="vote" data-act="vote" data-id="${esc(d.id)}" data-f="v${esc(d.id)}" aria-pressed="${!!mine}" aria-label="Rösta på ${esc(d.name)}, ${plural(d.voters.length, 'röst', 'röster')} nu"><b>${d.voters.length}</b>${mine ? 'din röst' : d.voters.length === 1 ? 'röst' : 'röster'}</button>
       <div><h3>${esc(d.name)}</h3>${meta ? `<p class="meta">${esc(big(meta))}</p>` : ''}
+      ${d.about ? `<p class="about">${esc(d.about)}</p>` : ''}
+      ${cookRow(d, out)}
       ${names.length ? `<ul class="chips" aria-label="Har röstat">${names.map(([v, nm]) => `<li${v === me ? ' class="me"' : ''}>${esc(nm)}</li>`).join('')}</ul>` : ''}
       ${progressRow(g)}
       <p class="more"><button class="link" data-act="open" data-id="${esc(d.id)}" data-f="o${esc(d.id)}" aria-expanded="${isOpen}">${isOpen ? 'Dölj receptet' : 'Visa receptet'}</button><button class="link" data-act="edit" data-id="${esc(d.id)}" data-f="e${esc(d.id)}">Ändra</button><button class="link" data-act="remove" data-id="${esc(d.id)}" data-f="r${esc(d.id)}">Ta bort</button></p>
@@ -201,6 +214,16 @@
     if (myName()) return fn();
     afterWho = fn;
     drawPeople(); $('whoName').value = ''; $('dlgWho').showModal();
+  }
+  const cleanName = s => s.trim().replace(/\s+/g, ' ').slice(0, 40).trim();
+  // Samma namn är samma person, oavsett vem som skrev in det först.
+  function personId(name) {
+    const old = Object.entries(S.people).find(([, p]) => p.name.toLowerCase() === name.toLowerCase());
+    if (old) return old[0];
+    const id = newId(), p = { name, at: Date.now() };
+    S.people = { ...S.people, [id]: p };
+    put('people', id, p);
+    return id;
   }
   function iAm(id) {
     me = id; ls.set('fjallmat:jag', id);
@@ -315,6 +338,37 @@
     toast(adj ? `${big(r.name)} är ändrad till ${textOf(want)} för alla.` : `${big(r.name)} följer uträkningen igen.`);
   }
 
+  // ---- Välja vem som lagar ----
+  let cook = null;  // { id, was, sel }: rätten, de som var valda när rutan öppnades och de som är valda nu
+  function openCook(id) {
+    const d = S.dishes[id];
+    if (!d) return;
+    cook = { id, was: new Set(cookIds(d)), sel: new Set(cookIds(d)) };
+    $('hC').textContent = 'Vem lagar ' + d.name + '?';
+    $('cName').value = '';
+    drawCooks();
+    $('dlgCook').showModal();
+  }
+  function drawCooks() {
+    if (!S.dishes[cook.id]) return $('dlgCook').close();
+    const list = Object.entries(S.people).sort((a, b) => a[1].name.localeCompare(b[1].name, 'sv'));
+    $('cHelp').textContent = list.length ? 'Välj en eller flera.' : 'Ingen har skrivit sitt namn än. Skriv vem som lagar.';
+    $('cLabel').textContent = list.length ? 'Någon som inte finns med' : 'Namn';
+    fill($('cooks'), list.map(([id, p]) => `<button type="button" data-act="cookp" data-id="${esc(id)}" data-f="k${esc(id)}" aria-pressed="${cook.sel.has(id)}">${esc(p.name)}</button>`).join(''));
+  }
+  function saveCooks() {
+    const d = S.dishes[cook.id], { was, sel } = cook;
+    $('cName').value.split(/\s*(?:,|&|\soch\s)\s*/i).map(cleanName).filter(Boolean).forEach(n => sel.add(personId(n)));
+    $('dlgCook').close();
+    if (!d) return;
+    // Bara det som ändrats här skrivs, så att någon annans val samtidigt inte försvinner.
+    const cooks = [...new Set([...cookIds(d).filter(v => sel.has(v) || !was.has(v)), ...[...sel].filter(v => !was.has(v))])];
+    if (cooks.length === cookIds(d).length && cooks.every(v => cookIds(d).includes(v))) return;
+    put('dishes', cook.id, { ...d, cooks });
+    const names = namesOf(cooks);
+    toast(names.length ? `${andList(names)} lagar ${d.name}.` : `${d.name} har ingen kock än.`);
+  }
+
   function setMode(m) {
     mode = m;
     $('paneLib').hidden = m !== 'lib'; $('fDish').hidden = m !== 'own';
@@ -326,7 +380,7 @@
     if (editing || d) $('fDish').reset();
     editing = d ? id : null;
     if (d) {
-      $('dName').value = d.name; $('dServ').value = d.servings || 4; $('dHow').value = d.how || ''; $('dLink').value = d.link || '';
+      $('dName').value = d.name; $('dAbout').value = d.about || ''; $('dServ').value = d.servings || 4; $('dHow').value = d.how || ''; $('dLink').value = d.link || '';
       $('dIng').value = (d.ingredients || []).map(i => i.a ? `${String(i.a).replace('.', ',')} ${i.u} ${i.n}` : i.n).join('\n');
     }
     $('hD').textContent = d ? 'Ändra maträtten' : 'Lägg till maträtt';
@@ -346,7 +400,7 @@
       : link && !/^https?:\/\/\S+$/i.test(link) ? 'Länken behöver börja med https://' : '';
     $('dErr').textContent = err;
     if (err) return;
-    const d = { name, servings, ingredients, how: $('dHow').value.trim(), link };
+    const d = { name, about: $('dAbout').value.trim().replace(/\s+/g, ' '), servings, ingredients, how: $('dHow').value.trim(), link };
     if (editing) {
       put('dishes', editing, { ...S.dishes[editing], ...d });
       toast(name + ' är ändrad.');
@@ -382,6 +436,8 @@
     open(b) { const id = b.dataset.id; open.has(id) ? open.delete(id) : open.add(id); draw(); },
     edit: b => asMe(() => openDish(b.dataset.id)),
     remove: b => removeDish(b.dataset.id),
+    cook: b => openCook(b.dataset.id),
+    cookp(b) { const { sel } = cook, id = b.dataset.id; sel.has(id) ? sel.delete(id) : sel.add(id); drawCooks(); },
     tick(b) {
       const key = b.dataset.id, r = findRow(key);
       if (!r) return;
@@ -431,12 +487,9 @@
   $('dlgWho').addEventListener('close', () => setTimeout(() => { if (!$('dlgWho').open) afterWho = null; }));
   $('fWho').addEventListener('submit', e => {
     e.preventDefault();
-    const name = $('whoName').value.trim().replace(/\s+/g, ' ');
+    const name = cleanName($('whoName').value);
     if (!name) return $('whoName').focus();
-    const old = Object.entries(S.people).find(([, p]) => p.name.toLowerCase() === name.toLowerCase());
-    const id = old ? old[0] : newId();
-    if (!old) { const p = { name, at: Date.now() }; S.people = { ...S.people, [id]: p }; put('people', id, p); }
-    iAm(id);
+    iAm(personId(name));
   });
   $('qVal').addEventListener('input', () => { $('qErr').textContent = ''; qtyPreview(); });
   $('fQty').addEventListener('submit', e => {
@@ -447,6 +500,7 @@
     if (q) return saveQty(q);
     $('qErr').textContent = /^0+([.,]0+)?\s*\S*$/.test(v) && !r.extra ? 'Behöver ni inte köpa den, tryck Har redan i listan i stället.' : 'Jag förstår inte mängden. Skriv till exempel 2 kg eller 10 st.';
   });
+  $('fCook').addEventListener('submit', e => { e.preventDefault(); saveCooks(); });
   $('fDish').addEventListener('submit', e => { e.preventDefault(); saveDish(); });
   $('dIng').addEventListener('input', preview);
   $('libSearch').addEventListener('input', drawLib);

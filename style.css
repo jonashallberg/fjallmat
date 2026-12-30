@@ -77,6 +77,14 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(290px,37%);align-it
 .vote[aria-pressed=true]{background:var(--ink);color:var(--snow)}
 .dish h3{font-size:clamp(20px,2.1vw,25px);line-height:1.15;font-weight:700;letter-spacing:-.01em;overflow-wrap:anywhere}
 .meta{color:var(--soft);font-size:15px}
+.cook{display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 0;text-align:left;line-height:1.25;color:var(--ink);overflow-wrap:anywhere}
+.cook b,.cook u{text-underline-offset:4px}.cook:not(.nocook) b{text-decoration:underline dotted 1.5px}.cook u{text-decoration-thickness:1px;margin-left:2px}
+.cook:hover b,.cook:hover u{text-decoration:underline 2px}
+.nocook{margin:6px 0 2px;padding:4px 14px 4px 10px;border:1.5px dashed var(--ink)}
+.hat{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+.out .cook{color:var(--soft)}
+.about{margin-top:4px;max-width:60ch;overflow-wrap:anywhere}
+.chips::before{content:"Röstat:";align-self:center;font-size:14px;color:var(--soft);margin-right:2px}
 .chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
 .chips li{min-width:30px;height:30px;padding:0 9px;border-radius:15px;border:1.5px solid var(--soft);display:grid;place-items:center;font-size:14px;font-weight:600}
 .chips .me{background:var(--ink);border-color:var(--ink);color:var(--snow)}
